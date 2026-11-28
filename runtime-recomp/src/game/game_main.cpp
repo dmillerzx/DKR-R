@@ -36,9 +36,9 @@
 #include "host_task_lifetime.hpp"
 #include "crash_reports/signal_safe_text.hpp"
 #include "launcher_recovery_policy.hpp"
+#include "runtime_enhancements.hpp"
 #if defined(DKR_EXPERIMENTAL_RACE_TEST)
 #include "replay_probe_capture.hpp"
-#include "runtime_enhancements.hpp"
 #include "netplay/check_names.hpp"
 #include "netplay/experimental_runtime.hpp"
 #include "netplay/session_chat/chat.hpp"
