@@ -1314,6 +1314,7 @@ if(DKR_RUNTIME_BUILD_GENERATED OR DKR_RUNTIME_BUILD_RT64)
             src/game/generated/racing_banana_font.c
             src/game/generated/selawik_font.c
             src/game/rt64_renderer.cpp
+            src/game/graphics_launch.cpp
             src/game/runtime_crt_overlay.cpp
             src/game/runtime_rice_texture_import.cpp
             src/game/runtime_texture_packs.cpp
@@ -1323,9 +1324,20 @@ if(DKR_RUNTIME_BUILD_GENERATED OR DKR_RUNTIME_BUILD_RT64)
         )
     endif()
     if(ANDROID)
-        list(APPEND DKR_GAME_SOURCES src/android/android_platform.cpp src/android/mobile_ui.cpp)
+        list(
+            APPEND DKR_GAME_SOURCES
+            src/android/android_platform.cpp
+            src/android/android_store_http.cpp
+            src/android/mobile_ui.cpp
+        )
+    elseif(IOS)
+        list(APPEND DKR_GAME_SOURCES src/ios/apple_store_http.mm)
+        set_source_files_properties(src/ios/apple_store_http.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     endif()
     add_library(DKRPortGameCore OBJECT ${DKR_GAME_SOURCES})
+    if(ANDROID OR IOS)
+        target_compile_definitions(DKRPortGameCore PRIVATE DKR_MOBILE_STORE_HTTP)
+    endif()
     if(TARGET file_to_c)
         set(preview_source "${CMAKE_CURRENT_LIST_DIR}/assets/speedrunning/AncientLake.jpg")
         set(preview_blob "${CMAKE_CURRENT_BINARY_DIR}/generated/speedrunning_hud_preview")
@@ -1937,8 +1949,9 @@ if(DKR_RUNTIME_BUILD_GENERATED)
     target_link_libraries(DKRPortGameCore PRIVATE DKRCameraPresentation)
     if(WIN32)
         target_link_libraries(DKRPortGameCore PRIVATE winhttp crypt32 bcrypt)
-    elseif(NOT ANDROID AND NOT IOS)
-        # macOS uses the system libcurl; Android and iOS have no store backend.
+    elseif(IOS)
+        target_link_libraries(DKRPortGameCore PRIVATE "-framework Foundation")
+    elseif(NOT ANDROID)
         find_package(CURL REQUIRED)
         target_link_libraries(DKRPortGameCore PRIVATE CURL::libcurl)
     endif()
