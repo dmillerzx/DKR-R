@@ -1,6 +1,7 @@
 #include "vehicle_lighting/check.hpp"
 #include "launcher_themes/corner_atlas.hpp"
 #include "library_ui/control_layout.hpp"
+#include "library_ui/finish_review.hpp"
 #include "library_ui/surface_policy.hpp"
 #include "dialog_style.hpp"
 #include "launcher_themes/button_pattern_ui.hpp"
@@ -46,6 +47,7 @@
 #include "analog_driving/settings.hpp"
 #include "look_behind/policy.hpp"
 #include "file_picker/client.hpp"
+#include "library_ui/rom_browser.hpp"
 #include "diagnostics.hpp"
 #include "online_directory.hpp"
 #include "linux_keyring.hpp"
@@ -67,6 +69,7 @@
 #include "texture_dump.hpp"
 #include "shared_saves.hpp"
 #include "mod_store.hpp"
+#include "launcher_sign_in_qr.hpp"
 #include "mod_store_install.hpp"
 #include <bit>
 #include "launcher_copy_policy.hpp"
@@ -105,6 +108,7 @@
 #include "magic_code_policy.hpp"
 #include "modern_camera_policy.hpp"
 #include "rom_revision.hpp"
+#include "revision_addresses.hpp"
 #include "mods/online_game_pak.hpp"
 #include "mods/online_preparation_notice.hpp"
 #include "mods/legacy_mod_library.hpp"
@@ -851,27 +855,11 @@ bool g_controller_mapping_completion_saved = false;
 
 bool HandleInputCaptureEvent(SDL_Event* event);
 
-struct BrowserEntry {
-    std::filesystem::path path;
-    bool directory = false;
-};
-
 struct RomCatalogEntry {
     std::filesystem::path path;
     std::string label;
     std::string key;
 };
-
-struct RomBrowserState {
-    bool open = false;
-    bool close_requested = false;
-    bool focus_first_entry = false;
-    std::filesystem::path directory;
-    std::vector<BrowserEntry> entries;
-    std::string message;
-};
-
-RomBrowserState g_rom_browser;
 
 constexpr ImVec4 kBackground{0.02F, 0.20F, 0.45F, 1.0F};
 constexpr ImVec4 kPanel{0.025F, 0.20F, 0.43F, 1.0F};
@@ -2656,12 +2644,19 @@ std::string RomPathKey(const std::filesystem::path& path) {
     return key;
 }
 
+bool IsInternalRomCachePath(const std::filesystem::path& path) {
+    return !path.empty() && RomPathKey(path.parent_path()) == RomPathKey(g_config_directory / "rom-cache");
+}
+
 std::string RomCatalogLabel(const dkr::runtime::rom::Identity& identity) {
     switch (identity.revision) {
     case dkr::runtime::rom::Revision::UsV77:
         return "Diddy Kong Racing - US v1.0";
     case dkr::runtime::rom::Revision::UsV80:
         return "Diddy Kong Racing - US v1.1";
+    case dkr::runtime::rom::Revision::JpnV79:
+    case dkr::runtime::rom::Revision::PalV80:
+        return std::string(dkr::runtime::rom::revision_name(identity.revision));
     default:
         return "Unsupported Diddy Kong Racing revision";
     }
@@ -2716,6 +2711,10 @@ std::vector<RomCatalogEntry> LoadRomCatalog() {
         }
         const std::filesystem::path path = NormalizeRomPath(std::filesystem::u8path(encoded_path));
         const std::string key = RomPathKey(path);
+        if (IsInternalRomCachePath(path)) {
+            cleaned = true;
+            continue;
+        }
         if (std::any_of(catalog.begin(), catalog.end(),
                         [&](const RomCatalogEntry& entry) { return entry.key == key; })) {
             cleaned = true;
@@ -2726,12 +2725,17 @@ std::vector<RomCatalogEntry> LoadRomCatalog() {
             cleaned = true;
             continue;
         }
-        const auto identity = dkr::runtime::rom::cached_identity(path);
+        const auto identity = dkr::runtime::rom::inspect(path);
+        if (dkr::runtime::rom::is_temporarily_disabled(identity.revision)) {
+            cleaned = true;
+            continue;
+        }
         const std::string label =
-            identity.has_value() ? RomCatalogLabel(*identity) : "Imported Game Pak - " + PathUtf8(path.filename());
+            identity.supported() ? RomCatalogLabel(identity) : "Imported Game Pak - " + PathUtf8(path.filename());
         catalog.push_back({path, label, key});
     }
     if (cleaned) {
+        input.close();
         SaveRomCatalog(catalog);
     }
     return catalog;
@@ -2740,6 +2744,9 @@ std::vector<RomCatalogEntry> LoadRomCatalog() {
 void RememberRomInCatalog(const std::filesystem::path& path, const dkr::runtime::rom::Identity& identity,
                           std::vector<RomCatalogEntry>& catalog) {
     const std::filesystem::path normalized = NormalizeRomPath(path);
+    if (IsInternalRomCachePath(normalized)) {
+        return;
+    }
     const std::string key = RomPathKey(normalized);
     const std::string label = RomCatalogLabel(identity);
     const auto existing =
@@ -2763,6 +2770,9 @@ void CommitRomSelection(const std::filesystem::path& path, const dkr::runtime::r
     g_mod_browser_revision = identity.revision == dkr::runtime::rom::Revision::UsV80   ? 2U
                              : identity.revision == dkr::runtime::rom::Revision::UsV77 ? 1U
                                                                                        : 0U;
+    if (dkr::runtime::saves::select_personal_adventure(identity.revision)) {
+        InvalidateSaveManagerViewCache();
+    }
     SaveLastRom(selected);
     RememberRomInCatalog(selected, identity, catalog);
     status = dkr::runtime::rom::describe(identity) + ". Ready to race!";
@@ -2783,11 +2793,6 @@ bool SelectCatalogRom(const RomCatalogEntry& entry, std::filesystem::path& selec
     return true;
 }
 
-bool IsRomFile(const std::filesystem::path& path) {
-    const std::string extension = Lowercase(PathUtf8(path.extension()));
-    return extension == ".z64" || extension == ".v64" || extension == ".n64";
-}
-
 #if defined(DKR_IOS)
 // Files and Open In put ROMs in Documents. The container path changes when the
 // app is reinstalled, so the remembered absolute paths can't be the only record.
@@ -2800,7 +2805,7 @@ void AddDocumentsRomsToCatalog(std::vector<RomCatalogEntry>& catalog) {
     std::filesystem::directory_iterator it(documents, error);
     for (; !error && it != std::filesystem::directory_iterator(); it.increment(error)) {
         std::error_code entry_error;
-        if (!it->is_regular_file(entry_error) || entry_error || !IsRomFile(it->path())) {
+        if (!it->is_regular_file(entry_error) || entry_error || !dkr::library_ui::is_rom_file(it->path())) {
             continue;
         }
         std::string validation_error;
@@ -2811,154 +2816,6 @@ void AddDocumentsRomsToCatalog(std::vector<RomCatalogEntry>& catalog) {
     }
 }
 #endif
-
-std::filesystem::path DefaultBrowserDirectory(const std::filesystem::path& selected) {
-    std::error_code error;
-    if (!selected.empty()) {
-        const auto parent = selected.parent_path();
-        if (std::filesystem::is_directory(parent, error)) {
-            return parent;
-        }
-    }
-#if defined(DKR_IOS)
-    const auto documents = dkr::runtime::ios::documents_directory();
-    if (!documents.empty() && std::filesystem::is_directory(documents, error)) {
-        return documents;
-    }
-#endif
-#if defined(_WIN32)
-    if (const char* profile = std::getenv("USERPROFILE"); profile != nullptr) {
-        const auto downloads = std::filesystem::path(profile) / "Downloads";
-        if (std::filesystem::is_directory(downloads, error)) {
-            return downloads;
-        }
-        return std::filesystem::path(profile);
-    }
-#else
-    if (const char* home = std::getenv("HOME"); home != nullptr) {
-        const auto downloads = std::filesystem::path(home) / "Downloads";
-        if (std::filesystem::is_directory(downloads, error)) {
-            return downloads;
-        }
-        return std::filesystem::path(home);
-    }
-#endif
-    return std::filesystem::current_path(error);
-}
-
-void RefreshRomBrowser() {
-    g_rom_browser.entries.clear();
-    g_rom_browser.message.clear();
-    std::error_code error;
-    if (g_rom_browser.directory.empty()) {
-#if defined(_WIN32)
-        const DWORD drive_mask = GetLogicalDrives();
-        for (int drive = 0; drive < 26; ++drive) {
-            if ((drive_mask & (1UL << drive)) != 0) {
-                std::string root = "A:\\";
-                root[0] = static_cast<char>('A' + drive);
-                g_rom_browser.entries.push_back({std::filesystem::path(root), true});
-            }
-        }
-#else
-        g_rom_browser.entries.push_back({std::filesystem::path("/"), true});
-        if (const char* home = std::getenv("HOME"); home != nullptr) {
-            g_rom_browser.entries.push_back({std::filesystem::path(home), true});
-        }
-#endif
-    } else {
-        std::filesystem::directory_iterator iterator(g_rom_browser.directory,
-                                                     std::filesystem::directory_options::skip_permission_denied, error);
-        if (error) {
-            g_rom_browser.message = "T.T. could not read this location: " + error.message();
-        } else {
-            for (const auto& item : iterator) {
-                const bool directory = item.is_directory(error);
-                error.clear();
-                if (directory || (item.is_regular_file(error) && IsRomFile(item.path()))) {
-                    g_rom_browser.entries.push_back({item.path(), directory});
-                }
-                error.clear();
-            }
-        }
-    }
-    std::sort(g_rom_browser.entries.begin(), g_rom_browser.entries.end(),
-              [](const BrowserEntry& left, const BrowserEntry& right) {
-                  if (left.directory != right.directory) {
-                      return left.directory > right.directory;
-                  }
-                  return Lowercase(PathUtf8(left.path.filename())) < Lowercase(PathUtf8(right.path.filename()));
-              });
-    g_rom_browser.focus_first_entry = true;
-}
-
-void OpenRomBrowser(const std::filesystem::path& selected) {
-    g_rom_browser.open = true;
-    g_rom_browser.close_requested = false;
-    g_rom_browser.directory = DefaultBrowserDirectory(selected);
-    RefreshRomBrowser();
-}
-
-void RomBrowserBack() {
-    if (!g_rom_browser.open) {
-        return;
-    }
-    if (g_rom_browser.directory.empty()) {
-        g_rom_browser.close_requested = true;
-        return;
-    }
-    const auto parent = g_rom_browser.directory.parent_path();
-    if (parent.empty() || parent == g_rom_browser.directory) {
-        g_rom_browser.directory.clear();
-    } else {
-        g_rom_browser.directory = parent;
-    }
-    RefreshRomBrowser();
-}
-
-bool AcceptRom(const std::filesystem::path& path, std::filesystem::path& selected,
-               std::vector<RomCatalogEntry>& catalog, std::string& status) {
-    std::string error;
-    dkr::runtime::rom::Identity identity{};
-    if (!dkr::runtime::ValidateRomForLauncher(path, identity, error)) {
-        status = error;
-        g_rom_browser.message = error;
-        return false;
-    }
-    CommitRomSelection(path, identity, selected, catalog, status);
-    g_rom_browser.open = false;
-    g_rom_browser.close_requested = false;
-    return true;
-}
-
-bool SelectRomWithDialog(std::filesystem::path& selected, std::vector<RomCatalogEntry>& catalog, std::string& status) {
-    if (NFD_Init() != NFD_OKAY) {
-        status = "The system file picker could not be initialized.";
-        return false;
-    }
-    nfdu8char_t* result = nullptr;
-    const nfdfilteritem_t filters[] = {{"Nintendo 64 ROM", "z64,v64,n64"}};
-    const nfdresult_t dialog = NFD_OpenDialogU8(&result, filters, 1, nullptr);
-    if (dialog == NFD_OKAY) {
-        const std::filesystem::path candidate = std::filesystem::u8path(result);
-        NFD_FreePathU8(result);
-        std::string error;
-        dkr::runtime::rom::Identity identity{};
-        if (!dkr::runtime::ValidateRomForLauncher(candidate, identity, error)) {
-            status = error;
-            NFD_Quit();
-            return false;
-        }
-        CommitRomSelection(candidate, identity, selected, catalog, status);
-        NFD_Quit();
-        return true;
-    }
-    if (dialog == NFD_ERROR) {
-        status = NFD_GetError();
-    }
-    NFD_Quit();
-    return false;
-}
 
 bool ImportCrtFilterWithDialog() {
     // The Vulkan Inspector pool reserves one descriptor for the font atlas and
@@ -4004,98 +3861,8 @@ void DrawLinuxSoftwarePanelUnderlay(const ImVec2& size, const ImVec4& color) {
 #endif
 }
 
-void DrawRomBrowser(std::filesystem::path& selected, std::string& status, bool& rom_ready,
-                    std::vector<RomCatalogEntry>& catalog) {
-    constexpr const char* kPopupName = "Select Diddy Kong Racing ROM";
-    if (g_rom_browser.open && !ImGui::IsPopupOpen(kPopupName)) {
-        ImGui::OpenPopup(kPopupName);
-    }
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(
-        {std::clamp(viewport->Size.x * 0.72F, 680.0F, 1040.0F), std::clamp(viewport->Size.y * 0.78F, 560.0F, 760.0F)},
-        ImGuiCond_Appearing);
-    const bool popup_visible = BeginPaddedModal(kPopupName, ImGuiWindowFlags_NoSavedSettings);
-    if (!popup_visible) {
-        return;
-    }
-    if (g_rom_browser.close_requested) {
-        g_rom_browser.open = false;
-        g_rom_browser.close_requested = false;
-        ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-        return;
-    }
-
-    PushHeadingFont();
-    ImGui::TextUnformatted("SELECT DIDDY KONG RACING ROM");
-    PopHeadingFont();
-    ImGui::TextDisabled("Folders first, then .z64, .v64 and .n64 files. Nothing leaves this PC.");
-    ImGui::Dummy({0.0F, 8.0F});
-
-    const std::string location = g_rom_browser.directory.empty() ? "This PC" : PathUtf8(g_rom_browser.directory);
-    ImGui::TextWrapped("Current folder: %s", location.c_str());
-    if (ImGui::Button("UP ONE LEVEL", {170.0F, 42.0F})) {
-        RomBrowserBack();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("THIS PC", {130.0F, 42.0F})) {
-        g_rom_browser.directory.clear();
-        RefreshRomBrowser();
-    }
-
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, {0.02F, 0.12F, 0.23F, 0.98F});
-    BeginPaddedChild("game-pak-files", {0.0F, -118.0F}, true, ImGuiWindowFlags_NavFlattened, {14.0F, 12.0F});
-    if (!g_rom_browser.message.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, kWarm);
-        ImGui::TextWrapped("%s", g_rom_browser.message.c_str());
-        ImGui::PopStyleColor();
-        ImGui::Separator();
-    }
-    if (g_rom_browser.entries.empty() && g_rom_browser.message.empty()) {
-        ImGui::TextDisabled("No supported ROM files or folders were found here.");
-    }
-    for (std::size_t index = 0; index < g_rom_browser.entries.size(); ++index) {
-        const BrowserEntry& entry = g_rom_browser.entries[index];
-        std::string name = PathUtf8(entry.path.filename());
-        if (name.empty()) {
-            name = PathUtf8(entry.path);
-        }
-        const std::string label = entry.directory ? "[FOLDER]  " + name : "[ROM]     " + name;
-        if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_SpanAllColumns, {0.0F, 38.0F})) {
-            if (entry.directory) {
-                g_rom_browser.directory = entry.path;
-                RefreshRomBrowser();
-                break;
-            }
-            if (AcceptRom(entry.path, selected, catalog, status)) {
-                rom_ready = true;
-                ImGui::CloseCurrentPopup();
-                break;
-            }
-        }
-        if (g_rom_browser.focus_first_entry && index == 0) {
-            ImGui::SetItemDefaultFocus();
-            g_rom_browser.focus_first_entry = false;
-        }
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-
-    ImGui::TextDisabled("A / Cross  SELECT     B / Circle  BACK     D-pad / Stick  MOVE");
-    if (ImGui::Button("CANCEL", {130.0F, 42.0F})) {
-        g_rom_browser.open = false;
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("SYSTEM FILE PICKER", {220.0F, 42.0F})) {
-        if (SelectRomWithDialog(selected, catalog, status)) {
-            rom_ready = true;
-            g_rom_browser.open = false;
-            ImGui::CloseCurrentPopup();
-        }
-    }
-    ImGui::EndPopup();
-}
+#include "library_ui/rom_browser_ui.inl"
+#include "library_ui/rom_browser_files.inl"
 
 bool BeginMainWindow(const char* name, ImGuiWindowFlags extra = 0) {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -7882,19 +7649,26 @@ void DrawModsHacks(float available_width, bool game_running = false) {
     --g_paddock_modal_windows;
 }
 
-bool BeginSettingsDialog(const char*, std::string_view, float, unsigned);
+bool BeginSettingsDialog(const char*, std::string_view, float, unsigned, unsigned = 0U);
 float SettingsDialogInner();
 void EndSettingsDialog();
+#include "launcher_sign_in_ui.inl"
 bool SettingsDropdown(const char*, std::string_view, int*, std::initializer_list<const char*>, float, bool,
                       std::string_view);
 void DrawPlayUpdateButton(float);
 #include "cloud_saves/play_ui.inl"
 namespace graphics_check = dkr::runtime::graphics_launch;
 bool PlayNoticeButton(const char* label);
+float PlayNoticeButtonWidth(const char* label);
 graphics_check::Check g_graphics_check;
-GraphicsApi g_graphics_alternate = GraphicsApi::Auto;
 std::string g_graphics_launch_error;
 bool g_graphics_error_requested = false;
+bool g_graphics_details_open = false;
+
+void RequestGraphicsCompatibilityWarning() {
+    g_graphics_launch_error.clear();
+    g_graphics_error_requested = true;
+}
 
 void DrawGraphicsCompatibility(float width) {
     if constexpr (!graphics_check::desktop)
@@ -7902,56 +7676,100 @@ void DrawGraphicsCompatibility(float width) {
     const auto& result = g_graphics_check.result();
     if (result.status == graphics_check::Status::Ready) {
         PaddockText(PaddockReading(14.F), PaddockRgb(0x72DDC6U),
-                    std::string(graphics_check::api_name(result.api)) + " ready · " + result.adapter, width);
+                    std::string(graphics_check::api_name(result.api)) + " ready Â· " + result.adapter, width);
     } else if (result.status == graphics_check::Status::Checking) {
-        PaddockText(PaddockReading(14.F), PaddockRgb(0xB0C9CCU), "Checking graphics compatibility…", width);
+        PaddockText(PaddockReading(14.F), PaddockRgb(0xB0C9CCU), "Checking graphics compatibilityâ€¦", width);
     } else if (PlayNoticeButton("GRAPHICS COMPATIBILITY")) {
-        g_graphics_launch_error = graphics_check::describe(result);
-        g_graphics_error_requested = true;
+        RequestGraphicsCompatibilityWarning();
     }
 }
 
 void DrawGraphicsLaunchError() {
-    if (std::exchange(g_graphics_error_requested, false))
+    if (std::exchange(g_graphics_error_requested, false)) {
+        g_graphics_details_open = false;
         ImGui::OpenPopup("Graphics startup");
-    if (!BeginSettingsDialog("Graphics startup", "GRAPHICS STARTUP", 640.F, 0x06336E))
+    }
+    const auto& result = g_graphics_check.result();
+    const auto& alternate = g_graphics_check.alternate();
+    const auto& adapters = g_graphics_check.adapters();
+    const bool preflight = g_graphics_launch_error.empty();
+    const std::string_view title =
+        preflight ? graphics_check::failure_title(result, alternate) : "Graphics startup failed";
+    if (!BeginSettingsDialog("Graphics startup", title, 690.F, 0x0B2433, 0x812B21))
         return;
-    PaddockText(PaddockReading(16.F, false, 1.4F), PaddockRgb(0xB0C9CCU), g_graphics_launch_error,
-                SettingsDialogInner());
+    const float width = SettingsDialogInner();
+    const auto body = PaddockReading(16.F, false, 1.4F);
+    const auto detail_type = PaddockReading(14.F, false, 1.4F);
+    const auto muted = PaddockRgb(0xBFD4DBU);
+    PaddockText(body, PaddockRgb(0xFFF0C9U),
+                dkr::localisation::source(preflight ? graphics_check::explanation(result.status)
+                                                    : "DKR-R stopped while starting the game."),
+                width);
+    if (!adapters.empty()) {
+        PaddockGap(12.F);
+        PaddockBox hardware(width, {14.F, 11.F});
+        PaddockText(
+            detail_type, muted,
+            dkr::localisation::source(adapters.size() == 1 ? "Detected graphics card" : "Detected graphics cards"),
+            hardware.Inner());
+        const auto& name = adapters.front().name;
+        const auto label = adapters.size() == 1 ? name : name + " (+" + std::to_string(adapters.size() - 1) + ")";
+        PaddockText(PaddockReading(20.F, true, 1.35F), PaddockRgb(0xFFF0C9U), label, hardware.Inner());
+        hardware.End([](ImDrawList* draw, ImVec2 min, ImVec2 max) {
+            PaddockFill(draw, min, max, PaddockRound(10.F), PaddockCol(0x102F40U));
+            PaddockStroke(draw, min, max, PaddockRound(10.F), PaddockCol(0x365766U), 1.F);
+        });
+    }
+    if (preflight && result.status == graphics_check::Status::MissingDevice) {
+        PaddockGap(12.F);
+        PaddockText(detail_type, muted,
+                    dkr::localisation::source("DKR-R needs a supported graphics card and driver. If this PC has "
+                                              "another graphics card, select it in your system graphics settings."),
+                    width);
+    }
     PaddockGap(14.F);
-    if (PlayNoticeButton("GRAPHICS SETTINGS")) {
-        g_page_navigation_request = kPageGraphics;
-        ImGui::CloseCurrentPopup();
+    if (PlayNoticeButton(g_graphics_details_open ? "Hide technical details" : "Technical details"))
+        g_graphics_details_open = !g_graphics_details_open;
+
+    std::string diagnostic = "DKR-R " DKR_RELEASE_VERSION "\n";
+    diagnostic += preflight ? graphics_check::describe(result) : "Graphics startup failed.";
+    if (preflight && alternate)
+        diagnostic += "\n\n" + graphics_check::describe(*alternate);
+    for (const auto& adapter : adapters) {
+        diagnostic += "\n\nDetected graphics adapter: " + adapter.name + "\n" + adapter.device_id;
+        if (!adapter.driver.empty())
+            diagnostic += "\nDriver: " + adapter.driver;
     }
-    ImGui::SameLine();
-    if (PlayNoticeButton("RETRY CHECK")) {
-        const auto api =
-            g_graphics_alternate == GraphicsApi::Auto ? graphics_check::requested_api() : g_graphics_alternate;
-        g_graphics_check.request(api, true);
-        ImGui::CloseCurrentPopup();
+    if (g_graphics_details_open) {
+        PaddockGap(7.F);
+        if (ImGui::BeginChild("Graphics diagnostic", {width, 116.F}, ImGuiChildFlags_Border)) {
+            PaddockText(detail_type, muted, diagnostic, ImGui::GetContentRegionAvail().x);
+            if (!preflight)
+                PaddockText(detail_type, muted, g_graphics_launch_error, ImGui::GetContentRegionAvail().x);
+        }
+        ImGui::EndChild();
     }
-#if defined(_WIN32) || defined(__APPLE__)
+
     PaddockGap(8.F);
-    const auto configured = g_graphics_check.requested();
-    const auto requested = configured == GraphicsApi::Auto ? g_graphics_check.result().api : configured;
-#if defined(_WIN32)
-    const auto alternate = requested == GraphicsApi::Vulkan ? GraphicsApi::D3D12 : GraphicsApi::Vulkan;
-#else
-    const auto alternate = requested == GraphicsApi::Vulkan ? GraphicsApi::Metal : GraphicsApi::Vulkan;
-#endif
-    const auto alternate_label = std::string("CHECK ") + graphics_check::api_name(alternate) + " FOR ONE LAUNCH";
-    if (PlayNoticeButton(alternate_label.c_str())) {
-        g_graphics_alternate = alternate;
-        g_graphics_check.request(alternate, true);
+    const auto go_to = [](int page) {
+        g_page_navigation_request = page;
         ImGui::CloseCurrentPopup();
-    }
-#endif
+    };
+    if (PaddockButton("Back to Play", PaddockButtonKind::Primary, std::min(width, 155.F), 42.F))
+        go_to(kPagePlay);
+    if (width >= 155.F + 8.F + PlayNoticeButtonWidth("Copy details"))
+        ImGui::SameLine(0.F, 8.F);
+    if (PlayNoticeButton("Copy details"))
+        SDL_SetClipboardText(diagnostic.c_str());
+
     PaddockGap(8.F);
-    if (PlayNoticeButton("COPY DETAILS"))
-        SDL_SetClipboardText(g_graphics_launch_error.c_str());
-    ImGui::SameLine();
-    if (PlayNoticeButton("CLOSE"))
-        ImGui::CloseCurrentPopup();
+    if (preflight && alternate && alternate->status == graphics_check::Status::Ready) {
+        const auto use = std::string("Use ") + graphics_check::api_name(alternate->api) + " for next launch";
+        if (PlayNoticeButton(use.c_str()) && g_graphics_check.use_alternate())
+            go_to(kPagePlay);
+    } else if (PlayNoticeButton("Graphics settings")) {
+        go_to(kPageGraphics);
+    }
     EndSettingsDialog();
 }
 
@@ -8378,7 +8196,6 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                                                                      const std::filesystem::path& preselected_rom,
                                                                      bool software_failure_recovery) {
     graphics_check::use_once(GraphicsApi::Auto);
-    g_graphics_alternate = GraphicsApi::Auto;
     auto last_graphics_config = graphics_check::requested_api();
     if constexpr (graphics_check::desktop)
         g_graphics_check.request(last_graphics_config, software_failure_recovery);
@@ -8397,13 +8214,21 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     StartupResult result{};
     dkr::runtime::startup::prepare_launch(false, false, false);
     if (window == nullptr) {
+        graphics_check::show_native_warning("The Launcher could not create a window.");
         return result;
     }
     dkr::runtime::startup_performance::mark("launcher-enter");
 
-    window = static_cast<SDL_Window*>(dkr::runtime::platform::prepare_window_for_launcher(software_failure_recovery));
-    if (!window)
-        return result;
+    // The game surface may need replacing on return. A standalone launcher
+    // capture already owns its SDL window and has no game surface to retire.
+    if (window == dkr::runtime::platform::sdl_window()) {
+        window =
+            static_cast<SDL_Window*>(dkr::runtime::platform::prepare_window_for_launcher(software_failure_recovery));
+        if (!window) {
+            graphics_check::show_native_warning("The Launcher could not open its window.");
+            return result;
+        }
+    }
     SDL_SetWindowTitle(window, "DKR-R - Diddy Kong Racing Recompiled");
     const auto launcher_renderer_started_at = dkr::runtime::startup_performance::Clock::now();
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -8466,6 +8291,8 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     dkr::runtime::startup_performance::report("launcher-renderer-create", launcher_renderer_started_at);
     if (renderer == nullptr) {
         std::fprintf(stderr, "[boot][launcher] SDL renderer failed: %s\n", SDL_GetError());
+        graphics_check::show_native_warning(std::string("The Launcher could not start its graphics renderer.\n") +
+                                            SDL_GetError());
         return result;
     }
 #if defined(__APPLE__)
@@ -8498,6 +8325,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
         std::fprintf(stderr, "[rollback][recovery] fresh launcher return renderer=%s bounded-software=%d\n",
                      renderer_info.name ? renderer_info.name : "unknown", int(bounded_software_return));
 
+    g_rom_browser = {};
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
@@ -8582,6 +8410,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     std::filesystem::path selected_rom;
     g_mod_browser_revision = 0;
     std::filesystem::path online_manifest_rom;
+    std::filesystem::path host_sync_rom;
     dkr::runtime::rom::Identity online_manifest_identity{};
     std::optional<dkr::runtime::netplay::CompatibilityManifest> online_manifest;
     std::string rom_status = kRomChoosePrompt;
@@ -8592,14 +8421,33 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     AddDocumentsRomsToCatalog(rom_catalog);
 #endif
     dkr::runtime::startup_performance::report("rom-catalog-load", rom_catalog_started_at);
-    const std::optional<std::filesystem::path> initial_rom =
+    std::optional<std::filesystem::path> initial_rom =
         !preselected_rom.empty() ? std::optional<std::filesystem::path>{preselected_rom} : LoadLastRom();
+    if (initial_rom && IsInternalRomCachePath(*initial_rom)) {
+        const auto cached = dkr::runtime::rom::inspect(*initial_rom);
+        initial_rom.reset();
+        if (dkr::runtime::rom::is_temporarily_disabled(cached.revision)) {
+            SaveLastRom({});
+            rom_status = dkr::runtime::rom::describe(cached);
+        } else if (cached.supported()) {
+            for (const auto& entry : rom_catalog) {
+                const auto imported = dkr::runtime::rom::inspect(entry.path);
+                if (imported.supported() && imported.canonical_xxh3 == cached.canonical_xxh3) {
+                    initial_rom = entry.path;
+                    break;
+                }
+            }
+        }
+    }
     if (initial_rom.has_value()) {
         std::string error;
         dkr::runtime::rom::Identity identity{};
         if (dkr::runtime::ValidateRomForLauncher(*initial_rom, identity, error)) {
             CommitRomSelection(*initial_rom, identity, selected_rom, rom_catalog, rom_status);
             rom_ready = true;
+        } else if (dkr::runtime::rom::is_temporarily_disabled(identity.revision)) {
+            SaveLastRom({});
+            rom_status = error;
         } else {
             rom_status = "Couldn't find the previous ROM. Choose it again.";
         }
@@ -8675,7 +8523,8 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                     for (const auto& entry : catalog) {
                         dkr::runtime::rom::Identity identity{};
                         std::string error;
-                        if (!dkr::runtime::ValidateRomForLauncher(entry.path, identity, error))
+                        if (!dkr::runtime::ValidateRomForLauncher(entry.path, identity, error) ||
+                            !dkr::runtime::rom::supports_online_and_speedrunning(identity.revision))
                             continue;
                         const auto revision = identity.revision == dkr::runtime::rom::Revision::UsV80
                                                   ? dkr::runtime::netplay::Revision::UsV80
@@ -8709,12 +8558,12 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             } else {
                 const auto expected = *failed_view.compatibility_sync_offer;
 
-                if (!matching_rom.has_value()) {
+                if (!matching_rom || std::ranges::none_of(rom_catalog, [&](const RomCatalogEntry& entry) {
+                        return entry.key == matching_rom->first.key;
+                    })) {
                     g_online_action_status =
                         "The host's ROM version isn't in your library. ROM files aren't downloaded.";
                 } else {
-                    const std::filesystem::path previous_rom = selected_rom;
-                    const bool previous_rom_ready = rom_ready;
                     const std::uint32_t previous_persistent = dkr::runtime::magic_codes::persistent_mask();
                     const std::uint32_t previous_one_shot = dkr::runtime::magic_codes::queued_one_shot_mask();
                     const auto previous_manifest = online_manifest;
@@ -8735,9 +8584,6 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                             expected_codes & dkr::runtime::magic_codes::kOneShotMagicCodeMask, sync_error);
                     }
                     if (applied) {
-                        CommitRomSelection(matching_rom->first.path, matching_rom->second, selected_rom, rom_catalog,
-                                           rom_status);
-                        rom_ready = true;
                         auto candidate = BuildNetplayManifest(matching_rom->second);
                         const std::string remaining = dkr::runtime::netplay::session_content_sync_incompatibility(
                             expected, candidate, !expected.mod_manifest_hash.empty());
@@ -8757,7 +8603,8 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                             dkr::runtime::saves::canonical_adventure_bytes(canonical_save, save_error);
                             online.configure_session_save(std::move(canonical_save),
                                                           dkr::runtime::saves::install_synchronized_online_adventure);
-                            online_manifest_rom = selected_rom;
+                            host_sync_rom = matching_rom->first.path;
+                            online_manifest_rom = host_sync_rom;
                             online_manifest_identity = matching_rom->second;
                             online_manifest = candidate;
                             const bool friend_context =
@@ -8780,13 +8627,10 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                         dkr::runtime::magic_codes::set_persistent_mask(previous_persistent);
                         std::string restore_error;
                         dkr::runtime::magic_codes::set_queued_one_shot_mask(previous_one_shot, restore_error);
-                        selected_rom = previous_rom;
-                        rom_ready = previous_rom_ready;
-                        if (!selected_rom.empty())
-                            SaveLastRom(selected_rom);
+                        host_sync_rom.clear();
                         online_manifest_rom = selected_rom;
-                        online_manifest_identity = previous_rom_ready ? dkr::runtime::rom::inspect(previous_rom)
-                                                                      : dkr::runtime::rom::Identity{};
+                        online_manifest_identity =
+                            rom_ready ? dkr::runtime::rom::inspect(selected_rom) : dkr::runtime::rom::Identity{};
                         online_manifest = previous_manifest;
                         if (previous_manifest) {
                             online.configure_manifest(*previous_manifest);
@@ -8802,11 +8646,18 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                 }
             }
         }
-        if (rom_ready && selected_rom != online_manifest_rom) {
-            online_manifest_identity = dkr::runtime::rom::inspect(selected_rom);
-            online_manifest_rom = selected_rom;
+        if (!host_sync_rom.empty() && !dkr::runtime::netplay::session().active()) {
+            host_sync_rom.clear();
             online_manifest.reset();
         }
+        const auto& online_rom = host_sync_rom.empty() ? selected_rom : host_sync_rom;
+        if (online_rom != online_manifest_rom) {
+            online_manifest_identity = dkr::runtime::rom::inspect(online_rom);
+            online_manifest_rom = online_rom;
+            online_manifest.reset();
+        }
+        const bool online_rom_ready =
+            rom_ready && dkr::runtime::rom::supports_online_and_speedrunning(online_manifest_identity.revision);
         // Selecting a ROM is not the only thing that changes compatibility.
         // Rebuild an OFFLINE manifest after Magic Code edits; a live lobby's
         // accepted manifest must remain immutable through launch and play.
@@ -8820,12 +8671,12 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
         // every supported revision; the matching game engine is selected only
         // after the player explicitly starts the game.
 #if defined(DKR_EXPERIMENTAL_RACE_TEST)
-        if (rom_ready && online_manifest_identity.supported() &&
+        if (online_rom_ready &&
             dkr::runtime::netplay::session().view().state == dkr::runtime::netplay::ConnectionState::Offline)
             dkr::runtime::netplay::session().enable_owned_backend(
                 dkr::runtime::netplay::experimental::runtime_available(online_manifest_identity.revision));
 #endif
-        if (rom_ready && !online_manifest && online_manifest_identity.supported() &&
+        if (online_rom_ready && !online_manifest &&
             dkr::runtime::netplay::session().view().state == dkr::runtime::netplay::ConnectionState::Offline) {
             const auto candidate = BuildNetplayManifest(online_manifest_identity);
             if (!online_manifest || *online_manifest != candidate) {
@@ -8840,11 +8691,11 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
         }
         PumpDirectSessionIfDue();
         PumpFriendPresence();
-        g_online_mod_selected_rom = selected_rom;
-        g_online_mod_identity = rom_ready ? online_manifest_identity : dkr::runtime::rom::Identity{};
+        g_online_mod_selected_rom = online_rom_ready ? online_rom : std::filesystem::path{};
+        g_online_mod_identity = online_rom_ready ? online_manifest_identity : dkr::runtime::rom::Identity{};
         PumpOnlineMods();
-        PumpInviteLauncher(rom_ready, online_manifest.has_value());
-        if (rom_ready && !online_start_pending && !SharedSaveBusy() &&
+        PumpInviteLauncher(online_rom_ready, online_rom_ready && online_manifest.has_value());
+        if (online_rom_ready && !online_start_pending && !SharedSaveBusy() &&
             dkr::runtime::netplay::session().consume_launch_request()) {
             dkr::runtime::startup_performance::mark("launcher-online-launch-requested");
             online_start_pending = true;
@@ -8857,7 +8708,6 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             const auto requested = graphics_check::requested_api();
             if (requested != last_graphics_config) {
                 last_graphics_config = requested;
-                g_graphics_alternate = GraphicsApi::Auto;
                 g_graphics_check.request(requested);
             }
             g_graphics_check.poll();
@@ -8866,8 +8716,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
         const bool graphics_ready = !graphics_check::desktop || graphics_status == graphics_check::Status::Ready;
         const bool graphics_pending = graphics_check::desktop && graphics_status == graphics_check::Status::Checking;
         const auto report_graphics_block = [&] {
-            g_graphics_launch_error = graphics_check::describe(g_graphics_check.result());
-            g_graphics_error_requested = true;
+            RequestGraphicsCompatibilityWarning();
             std::fprintf(stderr, "[graphics][check] launch blocked\n");
             launch_fade.clear();
         };
@@ -8878,7 +8727,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
         }
         if (online_start_pending && graphics_ready && launch_fade.started() && launch_fade.finished(PaddockClock())) {
             result.start_game = true;
-            result.rom_path = selected_rom;
+            result.rom_path = online_rom;
             dkr::library_ui::runtime_intro.begin(true, launcher_theme.seconds());
             running = false;
             continue;
@@ -8956,10 +8805,6 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                 (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)) {
                 running = false;
             }
-            if (event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
-                event.key.keysym.scancode == SDL_SCANCODE_ESCAPE && g_rom_browser.open) {
-                g_rom_browser.close_requested = true;
-            }
             const bool code_keyboard_visible = g_online_code_keyboard_visible.load(std::memory_order_acquire);
             if (code_keyboard_visible &&
                 ((event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
@@ -8973,11 +8818,8 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                  (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)))
                 dkr::runtime::hud::editor::interrupt_move();
             if (event.type == SDL_CONTROLLERBUTTONDOWN && !dkr::runtime::hud::editor::active()) {
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B && g_rom_browser.open) {
-                    RomBrowserBack();
-                } else if (!g_rom_browser.open && !code_keyboard_visible &&
-                           event.cbutton.button == SDL_CONTROLLER_BUTTON_A &&
-                           sidebar_selection >= launcher_page_count) {
+                if (!g_rom_browser.open && !code_keyboard_visible && event.cbutton.button == SDL_CONTROLLER_BUTTON_A &&
+                    sidebar_selection >= launcher_page_count) {
                     if (dkr::library_ui::sidebar_input_blocked.load())
                         return;
                     if (sidebar_selection == dkr::library_ui::SidebarToggle)
@@ -8987,8 +8829,8 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
                     } else {
                         request_quit_popup = true;
                     }
-                } else if (!g_rom_browser.open && page == 0 && rom_ready &&
-                           event.cbutton.button == SDL_CONTROLLER_BUTTON_START) {
+                } else if (!g_rom_browser.open && page == kPagePlay && rom_ready &&
+                           event.cbutton.button == SDL_CONTROLLER_BUTTON_START && !LibrarySidebarInputBlocked()) {
                     launch_requested = true;
                 }
             }
@@ -9059,7 +8901,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             g_time_trial_request.reset();
             if (dkr::runtime::netplay::session().active()) {
                 g_time_trial_message = "Leave your lobby to start Time Trial.";
-            } else if (!rom_ready) {
+            } else if (!online_rom_ready) {
                 g_time_trial_message = "Select a US v1.0 or US v1.1 ROM in Play first.";
             } else if (const auto trial_rom = TimeTrialRom(trial, selected_rom, rom_catalog);
                        !trial_rom.empty() && LaunchTimeTrial(trial)) {
@@ -9274,7 +9116,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             ++g_race_button_sidebar;
             LibraryNavigationCheckRoute(false, page);
             if (!g_launcher_layout_root.empty())
-                sidebar_selection = page;
+                sidebar_selection = dkr::library_ui::sidebar_parent(page);
             if (LibraryRedirectTextures(page))
                 sidebar_selection = page;
             LauncherSidebarButton("PLAY", 0, page, sidebar_selection, nav_inner_width, sidebar_layout.button_height);
@@ -9351,7 +9193,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             const PlayPageContext play_context{selected_rom, rom_status, rom_ready, rom_catalog, launch_requested};
             g_launcher_rom = &play_context;
 #if defined(DKR_EXPERIMENTAL_RACE_TEST)
-            g_online_experimental_rom = selected_rom;
+            g_online_experimental_rom = online_rom_ready ? online_rom : std::filesystem::path{};
 #endif
             {
                 LauncherContentEnter content_enter([&] { return page; });
@@ -9367,7 +9209,13 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
             ImGui::EndChild();
             ImGui::PopStyleColor(2);
 #endif
-            DrawRomBrowser(selected_rom, rom_status, rom_ready, rom_catalog);
+            if (g_rom_browser.open) {
+                const bool accepted = DrawRomBrowser(g_rom_browser, rom_ready, [&](const auto& candidate) {
+                    return candidate ? AcceptBrowserRom(*candidate, selected_rom, rom_catalog, rom_status)
+                                     : SelectRomWithDialog(selected_rom, rom_catalog, rom_status);
+                });
+                rom_ready |= accepted;
+            }
             ImGui::EndDisabled();
             DrawUpdateNotice(result, running);
             if (request_restart_popup) {
@@ -9450,6 +9298,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
 
         DrawCrashReportingConsent();
         DrawGraphicsLaunchError();
+        DrawLauncherSignIn();
         ApplyPaddockModalDim();
 #if defined(__ANDROID__) || defined(DKR_IOS)
         if (dkr::runtime::mobile::editing()) {
@@ -9565,7 +9414,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     }
 
     if (result.start_game && g_graphics_check.result().status == graphics_check::Status::Ready)
-        graphics_check::use_once(g_graphics_alternate);
+        graphics_check::use_once(g_graphics_check.launch_override());
     g_launcher_animation_seconds = -1.0;
     if (auto* updates = dkr::updates::service())
         updates->cancel();
@@ -9635,6 +9484,7 @@ dkr::runtime::ui::StartupResult dkr::runtime::ui::run_startup_screen(SDL_Window*
     std::fprintf(stderr, "[boot][launcher] handoff complete window-flags=0x%08X\n",
                  static_cast<unsigned>(SDL_GetWindowFlags(window)));
     g_shared_play = {selected_rom, rom_status, rom_ready, false, rom_catalog};
+    result.launcher_rom_path = selected_rom;
     return result;
 }
 
@@ -9859,6 +9709,10 @@ void dkr::runtime::ui::draw(RT64::Application& application) {
             sidebar_selection = dkr::library_ui::sidebar_parent(requested);
             g_overlay_sidebar_selection.store(sidebar_selection, std::memory_order_release);
         }
+        if (focus_selected_page && g_overlay_page.load(std::memory_order_relaxed) == kPagePlay) {
+            g_play_page.focus = PlayPageState::Focus::Start;
+            g_play_page.play_requested = false;
+        }
 #if defined(__ANDROID__) || defined(DKR_IOS)
         int mobile_page = g_overlay_page.load(std::memory_order_relaxed);
         dkr::runtime::mobile::menu(mobile_page, true, request_restart_popup, request_quit_popup);
@@ -10023,6 +9877,8 @@ void dkr::runtime::ui::draw(RT64::Application& application) {
         DrawPaddockLegacyModImportModal();
         PumpSessionChatUi();
         DrawDiscordProfilePrompt();
+        if (show_overlay)
+            DrawLauncherSignIn();
         DrawSessionAnalogueModal();
         LibraryFinishUiFrame();
         PumpFeedbackUi(true);
@@ -10081,6 +9937,24 @@ void dkr::runtime::ui::update_camera_mouse() {
 bool dkr::runtime::ui::handle_runtime_event(SDL_Event* event) {
     if (event == nullptr) {
         return false;
+    }
+    const auto practice = trial::practice_phase();
+    if (practice != trial::PracticePhase::None && !g_overlay_visible.load()) {
+        const auto key =
+            event->type == SDL_KEYDOWN && !event->key.repeat ? event->key.keysym.scancode : SDL_SCANCODE_UNKNOWN;
+        const int button = event->type == SDL_CONTROLLERBUTTONDOWN ? event->cbutton.button : -1;
+        if (practice == trial::PracticePhase::Ready &&
+            (key == SDL_SCANCODE_SPACE || button == SDL_CONTROLLER_BUTTON_A)) {
+            trial::drive_takeover();
+            return true;
+        }
+        if ((key == SDL_SCANCODE_F6 || button == SDL_CONTROLLER_BUTTON_LEFTSTICK) && trial::retry_takeover())
+            return true;
+        if (practice != trial::PracticePhase::Driving &&
+            (key == SDL_SCANCODE_ESCAPE || button == SDL_CONTROLLER_BUTTON_B)) {
+            trial::theatre_exit();
+            return true;
+        }
     }
     if (dkr::runtime::time_trial::watching() && HandleTheatreInput(*event))
         return true;
@@ -10233,6 +10107,9 @@ bool dkr::runtime::ui::handle_runtime_event(SDL_Event* event) {
 }
 
 bool dkr::runtime::ui::input_capture_active() {
+    const auto phase = trial::practice_phase();
+    if (phase != trial::PracticePhase::None && phase != trial::PracticePhase::Driving)
+        return true;
     return dkr::library_ui::runtime_intro_visible.load() || dkr::runtime::time_trial::watching() ||
            trial::restart_confirmation_pending() || dkr::chat::captures_game_input() ||
 #if defined(__ANDROID__) || defined(DKR_IOS)
