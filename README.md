@@ -12,6 +12,12 @@
   <a href="https://github.com/dmillerzx/DKR-R/issues">
     <img src="https://img.shields.io/github/issues/dmillerzx/DKR-R?style=for-the-badge&color=orange" alt="GitHub Issues">
   </a>
+  <a href="https://github.com/dmillerzx/DKR-R/releases">
+    <img src="https://img.shields.io/github/downloads/dmillerzx/DKR-R/total?style=for-the-badge&color=teal" alt="Total Downloads">
+  </a>
+  <a href="https://github.com/dmillerzx/DKR-R/actions/workflows/build-android.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/dmillerzx/DKR-R/build-android.yml?style=for-the-badge&label=Android%20CI" alt="Android CI">
+  </a>
 </p>
 
 > [!NOTE]
@@ -20,6 +26,9 @@
 > * **Android Releases Only**: We do **not** publish Windows, Linux, macOS, or Steam Deck releases from this repository. For official desktop builds, visit the upstream repository: [ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R).
 > * **Handheld-Specific Optimizations**: All downstream optimizations (mobile TBDR 2x/MSAA2x/RGBA8 clamping, Adreno null-`VkPipeline` crash guard, 60 FPS modern defaults, sky-reflection water defaults, and Android SAF/immersive lifecycle) are tailored specifically for the Android handheld environment.
 > * Core game recompilation logic tracks upstream `ThatGuyMcd/DKR-R`.
+
+> [!TIP]
+> **Save Data & Checksum Verification**: Save files and runtime logs live in `/sdcard/Android/data/io.github.thatguymcd.dkrr.preview/files/` (back up this folder before uninstalling if a signing key ever rotates). Every release includes a `.sha256` file (`sha256sum -c DKR-R-*-Android-arm64.apk.sha256`).
 
 ### 📱 Captured on Retroid Pocket 5 (1080p Widescreen, Vulkan, 60 FPS)
 
