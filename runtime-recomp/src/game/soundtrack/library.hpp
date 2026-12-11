@@ -13,7 +13,9 @@ namespace dkr::runtime::soundtrack {
 inline constexpr std::string_view PackageId = "dkr_custom_soundtracks";
 inline constexpr char Capability[] = "soundtrack";
 inline constexpr char AdventureCapability[] = "soundtrack-adventure";
-inline constexpr std::size_t SongsPerCourse = 8;
+inline constexpr char HubsCapability[] = "soundtrack-hubs";
+inline constexpr char BossesCapability[] = "soundtrack-bosses";
+inline constexpr std::size_t SongsPerLocation = 8;
 
 struct Course {
     int level;
@@ -37,12 +39,58 @@ inline constexpr auto Courses = [] {
     return result;
 }();
 
-constexpr bool retail_course(int level) {
-    for (const auto& course : Courses) {
-        if (course.level == level)
+constexpr bool contains_level(const auto& locations, int level) {
+    for (const auto& location : locations) {
+        if (location.level == level)
             return true;
     }
     return false;
+}
+
+struct NamedLocation {
+    int level;
+    std::string_view name;
+};
+
+// Retail level IDs from the Track Lab level catalogue. Boss introductions
+// can also have the hub race type, so the type alone cannot identify a hub.
+inline constexpr std::array Hubs{NamedLocation{0, "Timber's Island"}, NamedLocation{12, Worlds[0]},
+                                 NamedLocation{24, Worlds[1]},        NamedLocation{14, Worlds[2]},
+                                 NamedLocation{2, Worlds[3]},         NamedLocation{35, Worlds[4]}};
+
+inline constexpr std::array BossRaces{
+    NamedLocation{38, "Tricky"},
+    NamedLocation{46, "Tricky (Rematch)"},
+    NamedLocation{1, "Bluey"},
+    NamedLocation{52, "Bluey (Rematch)"},
+    NamedLocation{40, "Bubbler"},
+    NamedLocation{53, "Bubbler (Rematch)"},
+    NamedLocation{41, "Smokey"},
+    NamedLocation{54, "Smokey (Rematch)"},
+    NamedLocation{37, "Wizpig (Timber's Island)"},
+    NamedLocation{55, "Wizpig (Future Fun Land)"},
+};
+
+enum class LocationType { Course, Hub, BossRace };
+
+constexpr bool retail_course(int level) {
+    return contains_level(Courses, level);
+}
+
+constexpr bool retail_hub(int level) {
+    return contains_level(Hubs, level);
+}
+
+constexpr bool retail_boss(int level) {
+    return contains_level(BossRaces, level);
+}
+
+constexpr LocationType playlist_type(int level) {
+    if (retail_hub(level))
+        return LocationType::Hub;
+    if (retail_boss(level))
+        return LocationType::BossRace;
+    return LocationType::Course;
 }
 
 struct Song {
@@ -66,7 +114,17 @@ struct Mix {
 
 struct Settings {
     std::map<int, Mix> courses;
+    std::map<int, Mix> hubs;
+    std::map<int, Mix> bosses;
     std::filesystem::path converter;
+
+    std::map<int, Mix>& assignments(LocationType type) {
+        if (type == LocationType::Hub)
+            return hubs;
+        if (type == LocationType::BossRace)
+            return bosses;
+        return courses;
+    }
 };
 
 std::filesystem::path directory(const std::filesystem::path& profile);

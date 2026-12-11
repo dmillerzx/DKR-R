@@ -76,3 +76,61 @@
 This Android port tracks upstream **[ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R)** (see the [documentation index](docs/README.md) for upstream feature guides on [Graphics](docs/GRAPHICS.md), [Online Multiplayer](docs/ONLINE_MULTIPLAYER.md), [Saves](docs/SAVES.md), and [Modding](docs/LEGACY-MODS-BETA.md)).
 
 Core upstream technologies include **[N64: Recompiled](https://github.com/N64Recomp/N64Recomp)** and **[RT64](https://github.com/rt64/rt64)**.
+and [spectators](docs/SPECTATORS.md). Gameplay uses the admitted peer transport.
+The website handles discovery and accounts. In a supported waiting lobby, the
+host can offer ownership to another connected player. Everyone stays in the
+lobby once the new host accepts and the transfer completes. If the current host
+disconnects before a transfer completes, the lobby closes.
+
+## Free mods and authoring
+
+**Mod Library** has its own sidebar page, including in the overlay. Browse free
+tracks, characters, custom cars, Custom Magic Codes and textures; open a card
+for details, download counts, comments and reviews. Downloads requested in-game
+wait for the launcher before installation. **Installed Mods** manages your local
+content, including Textures and Track Lab. Changed executable code needs approval.
+
+Custom `.dkrkart` cars change visuals, not handling. They are selected after
+character selection in Track Select; custom hovercraft/planes remain reserved
+formats. Track Lab imports `.dkrmap` courses and supports Blender authoring,
+music, minimaps and matching HD packs. A battle map needs valid mode-specific
+objects and connected AI paths; selecting a battle type alone is not enough.
+
+SDK 2.1 supports API 1 and API 2. See [Custom Soundtracks](docs/SOUND.md#custom-soundtracks),
+[mods](docs/LEGACY-MODS-BETA.md),
+[vehicles](docs/VEHICLES.md), [Track Lab](tools/blender/README.md) and the
+[Modding Bible](modding/MODDERS-GUIDE.txt). Distribute only assets you have
+permission to share; keep original-game texture dumps private.
+
+## Saves, support and updates
+
+[Saves and Save Manager](docs/SAVES.md) explains personal, online and development
+progress. Updating does not require a reset or mod reinstall. Portable mode
+selects a different profile location on the next launch; it does not move data.
+
+Automatic crash reporting is optional. The first-launch notice saves your choice,
+and **About DKR-R > Support** can change it later. Reports use redacted log
+snapshots and retry while the launcher is open after a connection failure.
+Raw dumps need separate consent and can contain personal information. Complete
+anonymity cannot be guaranteed. See [crash reporting](docs/CRASH_REPORTING.md).
+
+The launcher checks GitHub for compatible signed updates; downloading and
+installing remain your choice. Use Quiver Launcher for Quiver-managed copies.
+See [Updates](docs/UPDATES.md).
+
+Startup cleanup clears verified leftover downloads, installation preparation and
+old caches once per launch, continuing at low priority while playing.
+Completed Mod Library installs also clear their own verified disposable files
+without starting another full cleanup pass.
+**About DKR-R > Support > Storage** provides a preview and manual
+controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE.md).
+
+## Documentation and contributing
+
+- [All current guides](docs/README.md), [release notes](docs/releases/1.0.18/RELEASE-NOTES.txt)
+  and [known limitations/validation](RELEASE-VALIDATION.md).
+- [Troubleshooting](docs/TROUBLESHOOTING.md), [building](docs/BUILDING.md),
+  [development](docs/DEVELOPMENT.md) and [contributing](CONTRIBUTING.md).
+- [Release procedure](docs/RELEASING.md), [third-party credits](THIRD_PARTY.md),
+  [licence](LICENSE.md) and [runtime licensing](runtime-recomp/COPYING-NOTICE.md).
+>>>>>>> upstream/main
