@@ -62,10 +62,12 @@ public final class DkrActivity extends SDLActivity {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                 android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        hideSystemUi();
         android.view.View decor = getWindow().getDecorView();
-        decor.getViewTreeObserver().addOnGlobalLayoutListener(this::updateUiMetrics);
-        updateUiMetrics();
+        hideSystemUi();
+        if (decor != null) {
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(this::updateUiMetrics);
+            updateUiMetrics();
+        }
         String priorFailure = getSharedPreferences("startup-health", MODE_PRIVATE)
             .getString("graphics-failure", null);
         if (priorFailure != null) decor.post(() -> showFailureDialog(priorFailure));
@@ -79,8 +81,12 @@ public final class DkrActivity extends SDLActivity {
     }
 
     private void hideSystemUi() {
+        android.view.Window window = getWindow();
+        if (window == null) return;
+        android.view.View decor = window.getDecorView();
+        if (decor == null) return;
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            android.view.WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
                 controller.hide(android.view.WindowInsets.Type.systemBars());
                 controller.setSystemBarsBehavior(
