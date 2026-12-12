@@ -134,3 +134,9 @@ controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE
 - [Release procedure](docs/RELEASING.md), [third-party credits](THIRD_PARTY.md),
   [licence](LICENSE.md) and [runtime licensing](runtime-recomp/COPYING-NOTICE.md).
 >>>>>>> upstream/main
+
+---
+
+## Support
+
+If this project has been useful to you, you can support ongoing development on [GitHub Sponsors](https://github.com/sponsors/dmillerzx), [Ko-fi](https://ko-fi.com/dmillerzx), or [Buy Me a Coffee](https://buymeacoffee.com/dmillerzx). Totally optional—everything stays free and open source.
