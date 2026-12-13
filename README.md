@@ -19,6 +19,9 @@
   <a href="https://github.com/sponsors/dmillerzx">
     <img src="https://img.shields.io/badge/Sponsor-%40dmillerzx-pink?style=for-the-badge&logo=githubsponsors" alt="Sponsor @dmillerzx">
   </a>
+  <a href="https://droidports.com/games/diddy-kong-racing/">
+    <img src="https://img.shields.io/badge/Listed%20on-DroidPorts-2ea44f?style=for-the-badge" alt="Listed on DroidPorts">
+  </a>
   <a href="https://github.com/dmillerzx/DKR-R/issues">
     <img src="https://img.shields.io/github/issues/dmillerzx/DKR-R?style=for-the-badge&color=orange" alt="GitHub Issues">
   </a>
