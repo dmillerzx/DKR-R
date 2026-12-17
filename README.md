@@ -146,7 +146,6 @@ controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE
   [development](docs/DEVELOPMENT.md) and [contributing](CONTRIBUTING.md).
 - [Release procedure](docs/RELEASING.md), [third-party credits](THIRD_PARTY.md),
   [licence](LICENSE.md) and [runtime licensing](runtime-recomp/COPYING-NOTICE.md).
->>>>>>> upstream/main
 
 ---
 
