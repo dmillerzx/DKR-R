@@ -39,6 +39,9 @@ void dkr::runtime::android::report_graphics_failure(const char* message) {
 void dkr::runtime::android::report_task_stall(const char* message) {
     show_native_message("showTaskStall", message);
 }
+void dkr::runtime::android::mark_first_presentation() {
+    show_native_message("markFirstPresentation", "");
+}
 void dkr::runtime::android::performance_tools() {
     show_native_message("showPerformanceTools", "");
 }

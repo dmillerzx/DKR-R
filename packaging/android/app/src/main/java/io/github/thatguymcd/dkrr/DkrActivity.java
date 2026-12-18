@@ -68,9 +68,19 @@ public final class DkrActivity extends SDLActivity {
             decor.getViewTreeObserver().addOnGlobalLayoutListener(this::updateUiMetrics);
             updateUiMetrics();
         }
-        String priorFailure = getSharedPreferences("startup-health", MODE_PRIVATE)
-            .getString("graphics-failure", null);
-        if (priorFailure != null) decor.post(() -> showFailureDialog(priorFailure));
+        android.content.SharedPreferences startupHealth = getSharedPreferences("startup-health", MODE_PRIVATE);
+        String priorFailure = startupHealth.getString("graphics-failure", null);
+        if (priorFailure == null && startupHealth.getBoolean("startup-pending", false)) {
+            priorFailure = detectPriorStartupCrash(startupHealth);
+            if (priorFailure != null) {
+                startupHealth.edit().putString("graphics-failure", priorFailure).apply();
+            }
+        }
+        startupHealth.edit().putBoolean("startup-pending", true).apply();
+        if (priorFailure != null && decor != null) {
+            final String failureMessage = priorFailure;
+            decor.post(() -> showFailureDialog(failureMessage));
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -162,6 +172,38 @@ public final class DkrActivity extends SDLActivity {
             }
             diagnostics.start(fileIo);
         });
+    }
+
+    public void markFirstPresentation(String unused) {
+        getSharedPreferences("startup-health", MODE_PRIVATE).edit()
+            .putBoolean("startup-pending", false).apply();
+    }
+
+    private String detectPriorStartupCrash(android.content.SharedPreferences prefs) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return null;
+        android.app.ActivityManager manager = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (manager == null) return null;
+        try {
+            java.util.List<android.app.ApplicationExitInfo> exits =
+                manager.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+            if (exits == null || exits.isEmpty()) return null;
+            android.app.ApplicationExitInfo exit = exits.get(0);
+            int reason = exit.getReason();
+            if (reason != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                && reason != android.app.ApplicationExitInfo.REASON_CRASH) {
+                return null;
+            }
+            long timestamp = exit.getTimestamp();
+            if (timestamp <= prefs.getLong("reported-exit-ts", 0L)) return null;
+            prefs.edit().putLong("reported-exit-ts", timestamp).apply();
+            String desc = exit.getDescription();
+            String detail = (desc != null && !desc.isEmpty()) ? (": " + desc) : "";
+            return "DKR-R closed unexpectedly during startup (exit reason " + reason
+                + ", status " + exit.getStatus() + detail
+                + "). Export logs to inspect ApplicationExitInfo, runtime.log, and rt64.log.";
+        } catch (SecurityException ignored) {
+            return null;
+        }
     }
 
     // Android's own UI remains available even when the GPU cannot draw ImGui.
