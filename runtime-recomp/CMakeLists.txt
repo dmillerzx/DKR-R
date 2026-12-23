@@ -1046,23 +1046,25 @@ if(DKR_RUNTIME_BUILD_RT64)
             KEEP_INCLUDE_DIRECTORIES
         )
     endif()
-    dkr_stage_patch(
-        rt64
-        "${rt64_texture_chain}"
-        rt64-software-framebuffer-upload
-        "${DKRPORT_ROOT}/patches/rt64/staged/0018-batch-software-framebuffer-uploads.patch"
-        src/hle/rt64_state.cpp
-        KEEP_INCLUDE_DIRECTORIES
-    )
-    dkr_stage_patch(
-        rt64
-        "${rt64_chain}"
-        rt64-software-framebuffer-counters
-        "${DKRPORT_ROOT}/patches/rt64/staged/0019-defer-software-framebuffer-counters.patch"
-        src/hle/rt64_framebuffer_manager.cpp
-        src/render/rt64_native_target.cpp
-        KEEP_INCLUDE_DIRECTORIES
-    )
+    if(NOT ANDROID)
+        dkr_stage_patch(
+            rt64
+            "${rt64_texture_chain}"
+            rt64-software-framebuffer-upload
+            "${DKRPORT_ROOT}/patches/rt64/staged/0018-batch-software-framebuffer-uploads.patch"
+            src/hle/rt64_state.cpp
+            KEEP_INCLUDE_DIRECTORIES
+        )
+        dkr_stage_patch(
+            rt64
+            "${rt64_chain}"
+            rt64-software-framebuffer-counters
+            "${DKRPORT_ROOT}/patches/rt64/staged/0019-defer-software-framebuffer-counters.patch"
+            src/hle/rt64_framebuffer_manager.cpp
+            src/render/rt64_native_target.cpp
+            KEEP_INCLUDE_DIRECTORIES
+        )
+    endif()
     dkr_stage_patch(
         rt64
         "${rt64_texture_chain}"
@@ -1079,14 +1081,19 @@ if(DKR_RUNTIME_BUILD_RT64)
         src/render/rt64_texture_cache.cpp
         KEEP_INCLUDE_DIRECTORIES
     )
+    set(batched_menu_preloads_patch "${DKRPORT_ROOT}/patches/rt64/staged/0009-batch-menu-texture-preloads.patch")
+    if(ANDROID)
+        set(batched_menu_preloads_patch "${DKRPORT_ROOT}/patches/rt64/staged/0009-batch-menu-texture-preloads-android.patch")
+    endif()
     dkr_stage_patch(
         rt64
         "${CMAKE_BINARY_DIR}/generated/rt64-reused-texture-databases"
         rt64-batched-menu-preloads
-        "${DKRPORT_ROOT}/patches/rt64/staged/0009-batch-menu-texture-preloads.patch"
+        "${batched_menu_preloads_patch}"
         src/render/rt64_texture_cache.cpp
         KEEP_INCLUDE_DIRECTORIES
     )
+    if(NOT ANDROID)
     dkr_stage_patch(
         rt64
         "${rt64_chain}"
@@ -1156,17 +1163,18 @@ if(DKR_RUNTIME_BUILD_RT64)
             KEEP_INCLUDE_DIRECTORIES
         )
     endif()
-    # RT64 otherwise builds as C++17. These two translation units use
-    # atomic_ref to retain the queue layout shared with the rest of RT64.
-    set_property(
-        SOURCE
-            "${CMAKE_BINARY_DIR}/generated/rt64-present-trace/src/hle/rt64_present_queue.cpp"
-            "${CMAKE_BINARY_DIR}/generated/rt64-workload-trace/src/hle/rt64_workload_queue.cpp"
-            TARGET_DIRECTORY
-            rt64
-        APPEND
-        PROPERTY COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/std:c++20,-std=c++20>"
-    )
+        # RT64 otherwise builds as C++17. These two translation units use
+        # atomic_ref to retain the queue layout shared with the rest of RT64.
+        set_property(
+            SOURCE
+                "${CMAKE_BINARY_DIR}/generated/rt64-present-trace/src/hle/rt64_present_queue.cpp"
+                "${CMAKE_BINARY_DIR}/generated/rt64-workload-trace/src/hle/rt64_workload_queue.cpp"
+                TARGET_DIRECTORY
+                rt64
+            APPEND
+            PROPERTY COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/std:c++20,-std=c++20>"
+        )
+    endif()
     dkr_stage_patch(
         rt64
         "${rt64_chain}"

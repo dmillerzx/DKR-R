@@ -3224,8 +3224,10 @@ void dkr::runtime::F3DDKRRT64Bridge::Triangle(RT64::State* state, RT64::DisplayL
 #endif
         if (!data.cars || !data.cars->suppress(address)) {
             rsp.drawIndexedTri(vertices[0], vertices[1], vertices[2]);
+#if !defined(__ANDROID__)
             if (coalesce_software && reused_culling && state->drawCall.triangleCount == previous_triangles + 1U)
                 ++state->drawCall.softwareTriangleOffset;
+#endif
         }
 #if defined(DKR_ENHANCED_WATER)
         if (flow_period[0] >= 1 && flow_period[1] >= 1) {

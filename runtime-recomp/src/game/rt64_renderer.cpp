@@ -614,7 +614,6 @@ dkr::runtime::RT64Renderer::RT64Renderer(std::uint8_t* rdram, ultramodern::rende
             texture_packs::renderer_started(enhancements::modern_presentation_enabled());
         const auto effective_anisotropy = static_cast<std::uint32_t>(
 #if defined(__ANDROID__)
-#if defined(__ANDROID__)
             mode == Mode::Hardware ? std::min(4, dkr::runtime::enhancements::anisotropy_level()) : 1
 #else
             mode == Mode::Hardware ? dkr::runtime::enhancements::anisotropy_level() : 1
