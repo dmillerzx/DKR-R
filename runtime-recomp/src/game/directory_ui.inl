@@ -1,7 +1,11 @@
 // Uses the retained launcher's native controls, cards, fonts and focus handling.
 bool g_directory_friends_view = false;
 std::string g_directory_website_lobby;
+unsigned g_classic_requested_lobby = 0;
+dkr::online::Clock::time_point g_classic_request_deadline{};
 const char* DirectoryPhase(const std::string& phase) {
+    if (phase == "offline")
+        return "Unavailable";
     if (phase == "starting")
         return "Starting";
     if (phase == "testing")
@@ -68,8 +72,13 @@ void DrawOlDirectoryAccount(float inner) {
     }
     if (online->joining) {
         PaddockGap(8.F);
-        OlParagraph("Contacting the host...", 14.F, kOlSoft, inner);
-        if (OlButton("Cancel join"))
+        if (online->official_grid)
+            OlParagraph(online->official_grid->placing ? "Preparing the official lobby..."
+                                                       : "Check the starting grid in Open lobbies.",
+                        14.F, kOlSoft, inner);
+        else
+            OlParagraph("Contacting the host...", 14.F, kOlSoft, inner);
+        if ((!online->official_grid || !online->official_grid->placing) && OlButton("Cancel join"))
             dkr::online::cancel_join();
     }
 }
@@ -99,6 +108,101 @@ void DrawOlDirectoryVisibility(float width, bool disabled) {
 }
 void DrawOlPublicLobbies(float width, const OnlineFrame& frame) {
     const auto snapshot = dkr::online::view();
+    // The expanded launcher sends only a number. Re-resolve it in this
+    // directory and use the same racer request as the normal lobby card.
+    if (!frame.launcher || frame.active || frame.busy || snapshot->joining)
+        g_classic_requested_lobby = 0;
+    if (g_classic_requested_lobby) {
+        const auto title = "Compatibility Mode  |  Public Lobby " + std::to_string(g_classic_requested_lobby);
+        if (dkr::online::Clock::now() >= g_classic_request_deadline) {
+            g_classic_requested_lobby = 0;
+            OlNotify(title + " timed out. Choose a lobby to try again.");
+        } else if (!snapshot->signed_in || !snapshot->connected || !frame.rom_ready ||
+                   g_online_mod_selected_rom.empty() || snapshot->rooms.empty()) {
+            DrawOlFeature(width, title.c_str(), "Up to 4 racers", [&](float inner) {
+                const char* hint = "Checking the Compatibility Mode lobby...";
+                if (!snapshot->signed_in)
+                    hint = "Sign in with Discord to continue.";
+                else if (!snapshot->connected)
+                    hint = "Connect to DKR-R Online to continue.";
+                else if (!frame.rom_ready || g_online_mod_selected_rom.empty())
+                    hint = "Select a supported US ROM to continue.";
+                OlParagraph(hint, 15.F, kOlSoft, inner);
+                if (OlButton("Cancel join", OlTone::Plain, inner))
+                    g_classic_requested_lobby = 0;
+            });
+            return;
+        } else {
+            const unsigned number = std::exchange(g_classic_requested_lobby, 0U);
+            const auto room = std::find_if(snapshot->rooms.begin(), snapshot->rooms.end(),
+                                           [number](const auto& entry) { return entry.official == number; });
+            const auto id = dkr::runtime::rom::revision_id(g_online_mod_identity.revision);
+            if (room == snapshot->rooms.end() || room->id != "official-" + std::to_string(number) ||
+                room->max_racers != 4 || room->locked || room->phase == "offline" ||
+                room->compatibility != dkr::online::compatibility() ||
+                (!(room->can_join && room->phase == "waiting" && room->racers < 4) && !room->can_queue)) {
+                OlNotify(title + " is unavailable. Choose another lobby.");
+            } else if ((id != "dkr.us.v77" && id != "dkr.us.v80") ||
+                       (!room->revision.empty() && room->revision != id.substr(4))) {
+                OlNotify(title + " requires a matching US ROM.");
+            } else {
+                dkr::online::request_join(room->id, {}, false, {}, std::string(id.substr(4)));
+                return;
+            }
+        }
+    }
+    if (snapshot->joining && snapshot->official_grid) {
+        const auto& grid = *snapshot->official_grid;
+        DrawOlFeature(
+            width, "Official starting grid", "Ready up to race. The server location is chosen for the group.",
+            [&](float inner) {
+                PaddockGap(14.F);
+                const auto room = std::find_if(snapshot->rooms.begin(), snapshot->rooms.end(),
+                                               [&](const auto& entry) { return entry.id == snapshot->official_room; });
+                OlParagraph((room != snapshot->rooms.end() ? room->title : snapshot->official_room) + "  |  " +
+                                std::to_string(grid.players.size()) + " / 4 racers",
+                            16.F, kOlCream, inner);
+                bool ready = false;
+                for (const auto& player : grid.players) {
+                    PaddockGap(10.F);
+                    if (player.local)
+                        ready = player.ready;
+                    OlParagraph(player.name + (player.local ? " (You)" : "") +
+                                    (player.ready ? "  |  Ready" : "  |  Waiting"),
+                                16.F, player.ready ? kOlGoText : kOlSoft, inner);
+                }
+                PaddockGap(16.F);
+                if (grid.placing) {
+                    OlParagraph("Choosing the server and starting the lobby...", 15.F, kOlAmber, inner);
+                    return;
+                }
+                const auto remaining =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(grid.deadline - dkr::online::Clock::now())
+                        .count();
+                const auto profile = dkr::runtime::platform::online_input_profile();
+                const bool input = dkr::runtime::platform::player_controller_status(profile).connected ||
+                                   dkr::runtime::input::keyboard_player() == static_cast<int>(profile);
+                if (grid.next_race)
+                    OlParagraph("Your Compatibility Mode race starts after the current race ends.", 15.F, kOlAmber, inner);
+                else if (!ready && !input)
+                    OlParagraph("Connect a controller or assign a keyboard before readying.", 15.F, kOlError, inner);
+                else if (remaining > 0)
+                    OlParagraph("Starting in " + std::to_string((remaining + 999) / 1000) + " s", 15.F, kOlAmber,
+                                inner);
+                else
+                    OlParagraph(grid.players.size() < 2 ? "Waiting for another racer."
+                                                        : "Waiting for racers to ready up.",
+                                15.F, kOlSoft, inner);
+                PaddockGap(12.F);
+                if (OlCta(ready ? "CANCEL READY" : "READY TO RACE", ready ? OlCtaColour::Blue : OlCtaColour::Green,
+                          inner, !ready && (!input || !frame.rom_ready || frame.active)))
+                    dkr::online::official_ready(grid.id, !ready);
+                PaddockGap(10.F);
+                if (OlButton("Leave grid", OlTone::Plain, inner))
+                    dkr::online::cancel_join();
+            });
+        return;
+    }
     DrawOlFeature(width, "Public lobbies", "Find players worldwide. The host still approves entry.", [&](float inner) {
         if (!snapshot->connected) {
             OlParagraph(snapshot->status, 15.F, kOlSoft, inner);
@@ -133,7 +237,28 @@ void DrawOlPublicLobbies(float width, const OnlineFrame& frame) {
                         inner);
             return;
         }
-        for (const auto& lobby : snapshot->rooms) {
+        const auto& entries = snapshot->rooms;
+        const bool official = !entries.empty() && entries.front().official;
+        std::string revision;
+        if (official && frame.rom_ready && !g_online_mod_selected_rom.empty()) {
+            const auto id =
+                dkr::runtime::rom::revision_id(dkr::runtime::rom::inspect(g_online_mod_selected_rom).revision);
+            if (id == "dkr.us.v77" || id == "dkr.us.v80")
+                revision = id.substr(4);
+        }
+        if (official && frame.launcher && !revision.empty() && !frame.active && !snapshot->joining &&
+            g_directory_website_lobby.empty()) {
+            const dkr::online::Room* best = nullptr;
+            for (const auto& row : entries) {
+                if (row.official && row.can_join && !row.locked && row.phase == "waiting" &&
+                    (row.revision.empty() || row.revision == revision) &&
+                    row.compatibility == dkr::online::compatibility() && (!best || row.racers > best->racers))
+                    best = &row;
+            }
+            if (best && OlButton("Quick Race", OlTone::Go, inner))
+                dkr::online::request_join(best->id, {}, false, {}, revision);
+        }
+        for (const auto& lobby : entries) {
             if (!g_directory_website_lobby.empty() && lobby.id != g_directory_website_lobby)
                 continue;
             const bool compatible = lobby.compatibility == dkr::online::compatibility();
@@ -161,10 +286,25 @@ void DrawOlPublicLobbies(float width, const OnlineFrame& frame) {
             room.action_disabled = !can_join || (!lobby.can_join && !lobby.can_spectate);
             if (can_join && lobby.can_join && lobby.can_spectate)
                 room.secondary = "Spectate";
+            if (lobby.official) {
+                room.note = lobby.region + "  |  " + (lobby.revision.empty() ? "Any supported US ROM" : lobby.revision);
+                if (!lobby.track.empty())
+                    room.note += "  |  " + lobby.track;
+                if (lobby.median_rtt_ms)
+                    room.note += "  |  Racers' median ping " + std::to_string(lobby.median_rtt_ms) + " ms";
+                if (lobby.queued)
+                    room.summary += "  |  " + std::to_string(lobby.queued) + " queued";
+                const bool mismatch = revision.empty() || (!lobby.revision.empty() && revision != lobby.revision);
+                if (mismatch && compatible)
+                    room.error = "Select a matching US ROM to enter this race.";
+                room.action = lobby.can_join ? "Join race" : lobby.can_queue ? "Join queue" : "Unavailable";
+                room.action_disabled = !can_join || mismatch || lobby.locked || (!lobby.can_join && !lobby.can_queue);
+            }
             PaddockGap(16.F);
             const auto pressed = DrawOlRoom(room, inner);
             if (pressed == OlRoomPress::Action || pressed == OlRoomPress::Secondary)
-                dkr::online::request_join(lobby.id, {}, watch || pressed == OlRoomPress::Secondary);
+                dkr::online::request_join(lobby.id, {}, (!lobby.official && watch) || pressed == OlRoomPress::Secondary,
+                                          {}, lobby.official ? revision : std::string{});
         }
     });
 }

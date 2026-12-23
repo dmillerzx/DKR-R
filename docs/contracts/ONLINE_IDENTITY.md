@@ -1,10 +1,33 @@
 # Online identity
 
+## Releasing a compatible update
+
+Change `VERSION` for a new package. Keep the root `NETWORK_COMPATIBILITY`
+at `1.0.20` while releases can play together. CMake reads this one-line
+`major.minor.patch` value for public room listings, invitations and the
+release component of the peer fingerprint. Package labels and build numbers
+remain independent. Neither a package version nor a CMake cache override
+changes the network release.
+
+For an incompatible release, coordinate the new pin with the directory,
+official coordinators and web launcher. Drain the previous official grids
+before switching them. Check a compatible join and a mismatched rejection
+on both US revisions. Update the pinned test in
+`runtime-recomp/tests/online_identity_tests.py` and run
+`python scripts/check.py --suite guard,tooling`. The pin does not replace
+protocol, game, mod, patch or owned-engine checks.
+
+## Owned rollback contracts
+
 Before two players' engines run a rollback match, they compare the owned
 rollback contract of the ROM revision they share. If the contracts differ,
 the lobby refuses the peer. The contracts were changed on purpose after
-v1.0.15, so a build from this tree refuses v1.0.15 and earlier peers until the
-next release ships.
+v1.0.15, so a build from this tree refuses v1.0.15 and earlier peers.
+
+The official-lobby protocol has a separate version check
+(`OfficialRollbackVersion` in `legacy_identity.hpp`). It covers agreement
+on neutral input for a departed racer. It leaves the shared US simulation
+identities below in place for ordinary player-hosted sessions.
 
 | Revision | Define | Contract |
 |---|---|---|
