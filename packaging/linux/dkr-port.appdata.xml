@@ -16,6 +16,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.22" date="2026-12-23" type="stable">
+      <description>
+        <p>Integrates upstream DKR-R v1.0.22 Classic changes while preserving Android ARM64 handheld patches, Adreno 650/8xx guards, and verified 60 FPS Retroid Pocket 5 presentation.</p>
+      </description>
+    </release>
     <release version="1.0.21" date="2026-12-19" type="stable">
       <description>
         <p>Fix an official lobby disconnect after the countdown when racers use different multiplayer music settings.</p>
