@@ -38,7 +38,7 @@
 >
 > * **Android Releases Only**: We do **not** publish Windows, Linux, macOS, or Steam Deck releases from this repository. For official desktop builds and full documentation, visit [ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R).
 > * **Issue Reporting**: Please report Android-specific issues on [dmillerzx/DKR-R/issues](https://github.com/dmillerzx/DKR-R/issues) rather than upstream desktop trackers.
-> * **No Game Assets**: This repository and its releases contain **no game data or ROMs**. You must provide your own legally obtained **Diddy Kong Racing (US v1.0 or US Rev A / v1.1)** ROM.
+> * **No Game Assets**: This repository and its releases contain **no game data or ROMs**. You must provide your own legally obtained **Diddy Kong Racing (US v1.0, US Rev A / v1.1, or Japan v1.0 for offline play)** ROM.
 
 > [!TIP]
 > **Save Data & Checksum Verification**: Save files and runtime logs live in `/sdcard/Android/data/io.github.thatguymcd.dkrr.preview/files/` (back up this folder before uninstalling if a signing key ever rotates). Every release includes a `.sha256` file (`sha256sum -c DKR-R-*-Android-arm64.apk.sha256`).
@@ -55,18 +55,32 @@
 
 | Feature | Android Handheld Implementation |
 | :--- | :--- |
-| **Mobile TBDR Tuning** | Clamps internal resolution to `2x`/`1x`, `MSAA2x`, `RGBA8`, and anisotropy `<= 4x` to prevent Adreno tile-memory stalls |
-| **Adreno 650 Crash Guard** | `vulkan-pipeline-failure.patch` ensures failed `vkCreate*Pipelines` never reach `vkCmdBindPipeline` as a null handle |
+| **Mobile TBDR Tuning** | Clamps internal resolution to `2x`/`1x`, `MSAA2x`, `ColorFormat::Standard`, `idleWorkActive = false`, and anisotropy `<= 4x` to prevent Adreno tile-memory stalls |
+| **Adreno 650 & 8xx Crash Guards (`fe757f0`)** | Disables `water_ray_queries` on Android/Adreno 8xx cold boot, surfaces native startup crash dialogs, guards null `vkCreate*Pipelines` handles, and decouples desktop-only v1.0.22 RT64 patches (`38b6892`) |
+| **Upstream v1.0.22 Classic Parity** | Tracks `upstream/release/v1.0.22-classic` with 8-player online lobbies (Compatibility Mode for 4-racer lobbies), 2-player `JOINTVENTURE` co-op Adventure, and Japan v1.0 offline ROM support |
 | **Handheld Defaults** | Defaults to Modern 60 FPS interpolated presentation, `16:9` widescreen, sky-reflection water, and `sensorLandscape` orientation |
 | **HUD & Shadow Restoration** | Restores HUD visibility and shadow-scope environment color across modern presentation passes |
 | **Android Lifecycle & SAF** | `WindowInsetsController` sticky immersive mode, in-app SAF ROM import, and `DKRCrashReports` diagnostics |
 
 ---
 
+### Exact Required Files & Checksums
+
+DKR-R accepts `.z64` (big-endian), `.v64` (byte-swapped), or `.n64` (little-endian) dumps and normalizes them into a canonical 12 MiB big-endian image (`12,582,912` bytes) before verifying the `XXH3_64bits` hash in [`runtime-recomp/src/game/rom_revision.hpp`](runtime-recomp/src/game/rom_revision.hpp).
+
+| ROM Revision | Size | Canonical `.z64` `XXH3_64` | Support Scope |
+| :--- | :--- | :--- | :--- |
+| **Diddy Kong Racing (USA) v1.0** (`us.v77`) | `12,582,912` bytes | `0x68512C37A6FDA951` | Full support: Offline, 8-player Online, Speedrunning, `JOINTVENTURE` co-op, & legacy `.xdelta` mods |
+| **Diddy Kong Racing (USA) Rev A / v1.1** (`us.v80`) | `12,582,912` bytes | `0xB55D4348B9AB07F5` | Full support: Offline, 8-player Online, Speedrunning, & `JOINTVENTURE` co-op *(legacy `.xdelta` mods still need US v1.0 once to install)* |
+| **Diddy Kong Racing (Japan) v1.0** (`jpn.v79`) | `12,582,912` bytes | `0x7284BE6C25315461` | Offline play only *(online lobbies & speedrunning require US v1.0 or US v1.1)* |
+| **Diddy Kong Racing (Europe / PAL)** (`pal.v80`) | `12,582,912` bytes | `0xE7261E57ABFD6AA1` | Temporarily disabled upstream |
+
+---
+
 ### 🎮 Android Quick Start & Hardware Compatibility
 
 1. **Download**: Grab the latest `DKR-R-*-Android-arm64.apk` from [GitHub Releases](https://github.com/dmillerzx/DKR-R/releases/latest).
-2. **ROM Selection (In-App Picker)**: Provide an authentic **US v1.0 or US Rev A (v1.1)** Diddy Kong Racing ROM (`.z64`, `.n64`, or `.v64`). No manual folder placement or storage permission is required — on first launch, scroll down in **Play**, tap **Browse for ROM...** → **System File Picker**, and select your ROM from Downloads or your MicroSD card (e.g., `<MicroSD>/ROMs/n64/`). *(Note: Legacy `.xdelta` mods require a US v1.0 ROM to install.)*
+2. **ROM Selection (In-App Picker)**: Provide an authentic **US v1.0, US Rev A (v1.1), or Japan v1.0 (offline)** Diddy Kong Racing ROM (`.z64`, `.n64`, or `.v64`). No manual folder placement or storage permission is required — on first launch, scroll down in **Play**, tap **Browse for ROM...** → **System File Picker**, and select your ROM from Downloads or your MicroSD card (e.g., `<MicroSD>/ROMs/n64/`). *(Note: Legacy `.xdelta` mods require a clean US v1.0 ROM once to install.)*
 3. **Diagnostic Logs**: Runtime and GPU logs are mirrored to `Android/data/io.github.thatguymcd.dkrr.preview/files/runtime.log` (and `rt64.log`), and can also be exported as a ZIP from **About DKR-R → Support**.
 4. **Verified Handheld Hardware**:
    - **Retroid Pocket 5 / 4 Pro**: Locked 60 FPS interpolated presentation at native 1080p.
@@ -79,7 +93,7 @@
 
 - **Modern & Accurate Presentation**: Choose **Accurate** for original presentation or **Modern** for `16:9` widescreen, 60 FPS interpolation, **DKR colours** water brightening, and CRT/HUD controls (**Escape / F1 / Back-View** opens the in-game overlay).
 - **Mod Library & Track Lab**: Browse and install free tracks, characters, custom `.dkrkart` cars, Custom Magic Codes (including **Analogue Acceleration & Braking** for triggers), and HD texture packs directly from the launcher/overlay.
-- **Online Multiplayer & Speedrunning**: Rollback netplay lobbies (up to 4 racers and 8 spectators) with Discord Mod Library sign-in, plus **Speedrunning & Leaderboards** with replay seeking.
+- **Online Multiplayer, Co-Op & Speedrunning**: Rollback netplay lobbies supporting up to **8 racers** (plus Compatibility Mode for older 4-racer lobbies, 8 spectators, and 2-player `JOINTVENTURE` co-op Adventure), Discord Mod Library sign-in, and **Speedrunning & Leaderboards** with replay seeking.
 - **Separated Save Profiles**: **Vanilla Adventure** and **Modded Adventure** maintain separate save slots, balloons, and unlocks; online and development saves are also isolated.
 
 ---
@@ -89,11 +103,8 @@
 This Android port tracks upstream **[ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R)** (see the [documentation index](docs/README.md) for upstream feature guides on [Graphics](docs/GRAPHICS.md), [Online Multiplayer](docs/ONLINE_MULTIPLAYER.md), [Saves](docs/SAVES.md), and [Modding](docs/LEGACY-MODS-BETA.md)).
 
 Core upstream technologies include **[N64: Recompiled](https://github.com/N64Recomp/N64Recomp)** and **[RT64](https://github.com/rt64/rt64)**.
-and [spectators](docs/SPECTATORS.md). Gameplay uses the admitted peer transport.
-The website handles discovery and accounts. In a supported waiting lobby, the
-host can offer ownership to another connected player. Everyone stays in the
-lobby once the new host accepts and the transfer completes. If the current host
-disconnects before a transfer completes, the lobby closes.
+
+For multiplayer lobbies and [spectators](docs/SPECTATORS.md), gameplay uses the admitted peer transport while the website handles discovery and accounts. In a supported waiting lobby, the host can offer ownership to another connected player. Everyone stays in the lobby once the new host accepts and the transfer completes. If the current host disconnects before a transfer completes, the lobby closes.
 
 ## Free mods and authoring
 
@@ -151,7 +162,7 @@ controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE
 
 ## More Android Ports
 
-Check out my other native Android ports on [github.com/dmillerzx](https://github.com/dmillerzx) (**OutRun 2006**, **Castlevania: SotN**, **Diddy Kong Racing**, **Banjo-Kazooie**, **SSX 3**), or track automatic APK updates with [Obtainium-Emulation-Pack](https://github.com/dmillerzx/Obtainium-Emulation-Pack).
+Check out my other native Android ports on [github.com/dmillerzx](https://github.com/dmillerzx) (**OutRun 2006**, **Castlevania: SotN**, **Diddy Kong Racing**, **Banjo-Kazooie**, **SSX 3**, **TimeSplitters Collection**), or track automatic APK updates with [Obtainium-Emulation-Pack](https://github.com/dmillerzx/Obtainium-Emulation-Pack).
 
 ---
 
