@@ -29,7 +29,7 @@
     <img src="https://img.shields.io/github/downloads/dmillerzx/DKR-R/total?style=for-the-badge&color=teal" alt="Total Downloads">
   </a>
   <a href="https://github.com/dmillerzx/DKR-R/actions/workflows/build-android.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/dmillerzx/DKR-R/build-android.yml?style=for-the-badge&label=Android%20CI" alt="Android CI">
+    <img src="https://img.shields.io/github/actions/workflow/status/dmillerzx/DKR-R/build-android.yml?branch=main&style=for-the-badge&label=Android%20CI" alt="Android CI">
   </a>
 </p>
 
