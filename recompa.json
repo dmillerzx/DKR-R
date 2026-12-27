@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recompa.app/schema/recompa.json",
+  "format": 1,
+  "kind": "port",
+  "name": "DKR-R (Android)",
+  "game": "Diddy Kong Racing",
+  "original_platform": "n64",
+  "type": "recomp",
+  "upstream": "https://github.com/ThatGuyMcd/DKR-R",
+  "license": "MIT",
+  "description": "Native Android arm64-v8a recompilation port of Diddy Kong Racing with Vulkan rendering. Requires your own USA v1.0, USA v1.1, or Japan v1.0 N64 ROM.",
+  "genres": ["racing", "arcade"],
+  "dual_screen": false,
+  "asset_pattern": "^DKR-R-.*-Android-arm64\\.apk$"
+}
