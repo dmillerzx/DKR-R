@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 30
     env:
       SCCACHE_DIR: ${{ github.workspace }}/build/sccache
@@ -56,8 +56,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/sccache
-          key: sccache-v1-windows-2022-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
-          restore-keys: sccache-v1-windows-2022-${{ steps.compiler.outputs.fingerprint }}-
+          key: sccache-v1-windows-2025-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
+          restore-keys: sccache-v1-windows-2025-${{ steps.compiler.outputs.fingerprint }}-
       - name: Configure
         working-directory: runtime-recomp
         run: |
@@ -128,7 +128,7 @@ jobs:
   # (DKRPortGameCore), without ROM-derived payloads. Fold PR-2 merge blocker
   # (docs/fold-in/open-items.md).
   windows-full-nogen:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 90
     env:
       SCCACHE_DIR: ${{ github.workspace }}/build/sccache
@@ -180,8 +180,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/sccache
-          key: sccache-v1-windows-2022-full-nogen-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
-          restore-keys: sccache-v1-windows-2022-full-nogen-${{ steps.compiler.outputs.fingerprint }}-
+          key: sccache-v1-windows-2025-full-nogen-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
+          restore-keys: sccache-v1-windows-2025-full-nogen-${{ steps.compiler.outputs.fingerprint }}-
       - name: Configure (RT64 on, no generated payload)
         working-directory: runtime-recomp
         run: |
