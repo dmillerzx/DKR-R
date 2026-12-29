@@ -202,8 +202,9 @@ class Service {
             if (f == doc["entries"].end())
                 continue;
             auto& e = state_.entries[i];
-            e = combine(e, {f->value("unlocked", false), f->value("restored", false),
-                            f->value("modded", false), f->value("when", std::int64_t(0)), f->value("progress", 0)},
+            e = combine(e,
+                        {f->value("unlocked", false), f->value("restored", false), f->value("modded", false),
+                         f->value("when", std::int64_t(0)), f->value("progress", 0)},
                         catalogue()[i].target);
         }
     }
@@ -298,6 +299,13 @@ class Service {
             last_frame_ = ~0U;
         }
         const auto& s = event.sample;
+        // A driver watching a four-seat challenge cannot earn from the
+        // previous hub's cached driver or the participants' shared progress.
+        if (event.is_online && !s.participating(event.local)) {
+            baseline_ = false;
+            adventure_human_ = {};
+            return;
+        }
         if (!s.valid) {
             baseline_ = false;
             return;
@@ -320,16 +328,19 @@ class Service {
             for (auto& v : earned_balloon_totals_)
                 v.clear();
         }
+        const auto local_driver = [&](const Racer& r) {
+            return r.address && unsigned(r.player) < s.racers.size() &&
+                   (!event.is_online || unsigned(r.player) == event.local);
+        };
         const Racer* human = nullptr;
         for (const auto& r : s.racers)
-            if (r.address && r.player >= 0 && r.player < 4 && (!event.is_online || unsigned(r.player) == event.local)) {
+            if (local_driver(r)) {
                 human = &r;
                 break;
             }
         if (!human && same)
             for (const auto& r : previous_.racers)
-                if (r.address && r.player >= 0 && r.player < 4 &&
-                    (!event.is_online || unsigned(r.player) == event.local)) {
+                if (local_driver(r)) {
                     human = &r;
                     break;
                 }
@@ -397,8 +408,7 @@ class Service {
                 for (unsigned p = 0; p < s.racers.size(); ++p) {
                     const auto& r = s.racers[p];
                     const auto& old = previous_.racers[p];
-                    if (!r.address || r.player < 0 || r.player > 3 ||
-                        (event.is_online && unsigned(r.player) != event.local) || s.mode != 0 || s.paused)
+                    if (!local_driver(r) || s.mode != 0 || s.paused)
                         continue;
                     const bool finish = same_race && r.address == old.address && r.finished && !old.finished &&
                                         r.total_ticks > 0 && s.race_type == 0;
@@ -580,12 +590,14 @@ class Service {
             const int progress = unlocked ? badge.target : std::min(item->value("progress", 0), badge.target);
             const bool resume = prior.value("pending", "") == state_.account &&
                                 prior.value("epoch", std::uint64_t{}) == state_.epoch &&
-                                prior.value("unlocked", false) == unlocked &&
-                                prior.value("progress", 0) == progress;
+                                prior.value("unlocked", false) == unlocked && prior.value("progress", 0) == progress;
             if (!resume && (prior.value("unlocked", false) || (!unlocked && progress <= prior.value("progress", 0))))
                 continue;
-            delta[id] = {{"unlocked", unlocked}, {"progress", progress}, {"when", item->value("when", std::int64_t{})},
-                         {"restored", item->value("restored", false)}, {"modded", item->value("modded", false)}};
+            delta[id] = {{"unlocked", unlocked},
+                         {"progress", progress},
+                         {"when", item->value("when", std::int64_t{})},
+                         {"restored", item->value("restored", false)},
+                         {"modded", item->value("modded", false)}};
         }
         return delta;
     }
@@ -826,7 +838,7 @@ Service& service() {
 }
 std::atomic<bool> restart{true};
 } // namespace
-Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision) noexcept {
+Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision, unsigned players) noexcept {
     Sample s;
     if (revision != 77 && revision != 80)
         return s;
@@ -869,9 +881,9 @@ Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision) no
     // Use the catalogue's exact native ticks: a stale ghost or a modded ghost
     // must not silently move the goalposts for an original-course challenge.
     const auto racers = g.get(a.racers);
-    if (s.mode != 0 || !g.range(racers, 16))
+    if (s.mode != 0 || players > s.racers.size() || !g.range(racers, players * 4))
         return s;
-    for (unsigned p = 0; p < 4; ++p) {
+    for (unsigned p = 0; p < players; ++p) {
         const auto object = g.get(racers + p * 4);
         if (!g.range(object, 0x68) || g.get(object + 0x48, 2) != 1)
             continue;
@@ -881,7 +893,7 @@ Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision) no
         auto& r = s.racers[p];
         r.address = data;
         r.player = std::int16_t(g.get(data, 2));
-        if (r.player < 0 || r.player > 3) {
+        if (unsigned(r.player) >= players) {
             r.address = 0;
             continue;
         }

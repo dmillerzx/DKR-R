@@ -1,9 +1,12 @@
 #include "../rollback_policy.hpp"
 #include "online_stability/live_delay.hpp"
 #include "confirmed_observer.hpp"
+#include "online_presentation/adaptive_picture.hpp"
 #include "experimental_rollback.hpp"
+#include "online_stability/tap_prediction.hpp"
 #include "experimental_checkpoint_hash.hpp"
 #include "experimental_performance.hpp"
+#include "online_presentation/local_pass.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,10 +19,42 @@
 #include <cstdio>
 #include <exception>
 #include <limits>
+// After every other header: its macros must not reach them.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 namespace dkr::runtime::netplay::experimental {
 
 namespace {
+// CPU time of the calling thread, 0 when the platform has no such clock.
+// Profiling only (DKR_ROLLBACK_PROFILE): never read by the simulation.
+std::uint64_t thread_cpu_nanoseconds() noexcept {
+#ifdef _WIN32
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user))
+        return 0;
+    const auto ticks = [](const FILETIME& time) {
+        return (std::uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    return (ticks(kernel) + ticks(user)) * 100U;
+#elif defined(CLOCK_THREAD_CPUTIME_ID)
+    timespec now{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0)
+        return 0;
+    return std::uint64_t(now.tv_sec) * 1000000000ULL + std::uint64_t(now.tv_nsec);
+#else
+    return 0;
+#endif
+}
 std::atomic<std::uint32_t> g_check_state_every{0U};
 std::atomic<bool> g_check_verify_forced{false};
 std::atomic<std::uint32_t> g_check_corrupt_state_at{0U};
@@ -282,8 +317,38 @@ FrameInputs Driver::predict(const Frame& frame) {
         }
     }
     for (std::uint8_t slot = 0U; slot < configuration_.players; ++slot) {
-        if (frame.actual_mask & (1U << slot))
+        const unsigned bit = 1U << slot;
+        if (frame.actual_mask & bit) {
             inputs[slot] = frame.actual[slot];
+            continue;
+        }
+        namespace tap = dkr::online_stability::tap;
+        if (tap::excluded >= configuration_.players || slot == tap::excluded || frame.number < tap::history ||
+            inputs[slot].driving_flags)
+            continue;
+        unsigned ahead = 1;
+        std::uint32_t pattern = 0;
+        unsigned count = 0;
+        for (unsigned back = 1; back <= frame.number && back <= tap::history + tap::horizon; ++back) {
+            auto* past = find(frame.number - back);
+            if (!past)
+                break;
+            if (!(past->actual_mask & bit)) {
+                if (count || ++ahead > tap::horizon + 1)
+                    break;
+                continue;
+            }
+            const auto& input = past->actual[slot];
+            if (input.driving_flags)
+                break;
+            pattern |= std::uint32_t(bool(input.buttons & tap::throttle)) << count;
+            if (++count == tap::history || ahead > tap::horizon)
+                break;
+        }
+        if (count == tap::history || (count && ahead > tap::horizon)) {
+            auto& buttons = inputs[slot].buttons;
+            buttons = std::uint16_t((buttons & ~tap::throttle) | (tap::down(pattern, ahead) ? tap::throttle : 0));
+        }
     }
     for (std::size_t slot = configuration_.players; slot < inputs.size(); ++slot)
         inputs[slot] = {};
@@ -392,17 +457,15 @@ bool Driver::confirm() {
         trace.mark("effect-delivery", frame->number);
         // An observer sees actual, committed inputs only. Observation is
         // noexcept and opt-in; spectator failures never abort this commit.
-        dkr::runtime::spectators::observe_confirmed(
-            configuration_.epoch, frame->number,
-            {{{frame->actual[0].buttons, frame->actual[0].stick_x, frame->actual[0].stick_y,
-               frame->actual[0].accelerator, frame->actual[0].brake, frame->actual[0].driving_flags},
-              {frame->actual[1].buttons, frame->actual[1].stick_x, frame->actual[1].stick_y,
-               frame->actual[1].accelerator, frame->actual[1].brake, frame->actual[1].driving_flags},
-              {frame->actual[2].buttons, frame->actual[2].stick_x, frame->actual[2].stick_y,
-               frame->actual[2].accelerator, frame->actual[2].brake, frame->actual[2].driving_flags},
-              {frame->actual[3].buttons, frame->actual[3].stick_x, frame->actual[3].stick_y,
-               frame->actual[3].accelerator, frame->actual[3].brake, frame->actual[3].driving_flags}}},
-            frame->actual_command.words, frame->output.scene_boundary);
+        static_assert(dkr::runtime::spectators::RacingPorts == kMaximumPlayers);
+        std::array<dkr::runtime::spectators::PortInput, dkr::runtime::spectators::RacingPorts> observed{};
+        for (std::size_t slot = 0; slot < configuration_.players; ++slot) {
+            const auto& input = frame->actual[slot];
+            observed[slot] = {input.buttons,     input.stick_x, input.stick_y,
+                              input.accelerator, input.brake,   input.driving_flags};
+        }
+        dkr::runtime::spectators::observe_confirmed(configuration_.epoch, frame->number, observed,
+                                                    frame->actual_command.words, frame->output.scene_boundary);
         trace.mark("observer", frame->number);
         confirmed_inputs_ = frame->actual;
         ++statistics_.confirmed_frames;
@@ -523,7 +586,8 @@ Step Driver::step(bool allow_advance) {
         if (boundary_frame_ != UINT32_MAX)
             return Step::AwaitingBoundaryConfirmation;
         if (statistics_.next_frame >= replay_goal_ &&
-            statistics_.next_frame - statistics_.confirmed_frames >= configuration_.prediction_window)
+            statistics_.next_frame - statistics_.confirmed_frames >=
+                checkpoints_->prediction_limit(configuration_.prediction_window))
             return Step::PredictionLimit;
         // A scene epoch is finite; wrapping a frame number could alias an old
         // authenticated packet and must not be treated as an ordinary tick.
@@ -542,6 +606,8 @@ Step Driver::step(bool allow_advance) {
             !agreed)
             return Step::WaitingForConfirmedInput;
         std::string detail;
+        if (!checkpoints_->make_room())
+            return Step::PredictionLimit;
         const auto readiness = simulation_.prepare_tick(configuration_.epoch, frame.number, agreed, detail);
         if (readiness == RestoreStep::Pending)
             return Step::WaitingForPresentation;
@@ -558,8 +624,20 @@ Step Driver::step(bool allow_advance) {
         bool tick_ok;
         {
             performance::Scope timing(performance::Stage::Tick);
+            const auto cpu_before = performance::enabled() ? thread_cpu_nanoseconds() : 0U;
+            // Only a frame that can be shown pays for the local presentation
+            // pass (online_presentation/local_pass.hpp): a new frame, and the
+            // last frame of a correction, which is published in place of the
+            // picture it corrects. Replays before it are never shown.
+            const bool shown = replay ? statistics_.next_frame + 1U == replay_goal_
+                                      : !dkr::runtime::online_presentation::omit_forward_picture;
+            dkr::runtime::online_presentation::presentation_tick.store(shown, std::memory_order_relaxed);
             tick_ok = simulation_.development_command(configuration_.epoch, frame.number, frame.used_command, detail) &&
                       simulation_.tick(frame.number, frame.used, frame.output, detail);
+            dkr::runtime::online_presentation::presentation_tick.store(false, std::memory_order_relaxed);
+            if (cpu_before)
+                if (const auto cpu_after = thread_cpu_nanoseconds(); cpu_after >= cpu_before)
+                    performance::record(performance::Stage::TickCpu, cpu_after - cpu_before);
         }
         if (!tick_ok) {
             // The adapter may already have modified its reversible world.

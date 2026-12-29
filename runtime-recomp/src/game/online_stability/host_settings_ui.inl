@@ -34,13 +34,13 @@ void DrawOlActiveHostSettings(float width, const dkr::online_stability::HostSett
             OlParagraph("Create a new spectator-capable lobby to enable watching.", 14.F, kOlSoft, inner, true);
         static const std::vector<std::string> ownership{"Host until character select", "Host for shared menus",
                                                         "All players"};
-        static const std::vector<std::string> racers{"2", "3", "4"};
+        static const std::vector<std::string> racers{"2", "3", "4", "5", "6", "7", "8"};
         int menu = int(draft.menu_control), maximum = int(draft.maximum_players) - 2;
         PaddockGap(16.F);
         if (OlSelect("menu-ownership", "Who controls the menus?", &menu, ownership, inner))
             draft.menu_control = unsigned(menu);
         PaddockGap(16.F);
-        if (OlSelect("maximum-racers", "Maximum players", &maximum, racers, inner))
+        if (OlSelect("maximum-racers", "Maximum racers", &maximum, racers, inner))
             draft.maximum_players = unsigned(maximum + 2);
         PaddockGap(16.F);
         OlParagraph("Online mode: Rollback", 15.F, kOlCream, inner);
@@ -69,6 +69,14 @@ void DrawOlActiveHostSettings(float width, const dkr::online_stability::HostSett
         bool development = draft.development;
         OlSwitchRow("##development-lobby", "Development lobby", "Create a new lobby to change development mode.",
                     &development, inner, true);
+        PaddockGap(16.F);
+        bool full_detail = draft.full_detail;
+        OlSwitchRow("##full-detail-lobby", "Full detail", "Create a new lobby to change Full detail.", &full_detail,
+                    inner, true);
+        PaddockGap(16.F);
+        bool adventure = draft.adventure;
+        OlSwitchRow("##adventure-lobby", "Adventure", "Create a new lobby to change Adventure.", &adventure, inner,
+                    true);
         PaddockGap(16.F);
         const auto plan = stability::plan_host_settings(view.current, draft, view.context);
         if (!plan) {

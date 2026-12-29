@@ -171,7 +171,7 @@ bool roster(std::span<const std::uint8_t> bytes, PartySnapshot& out, std::string
         p.host = r.word(8);
         p.generation = r.word(8);
         const auto count = r.word(1);
-        if (!count || count > MaximumMembers)
+        if (!count || count > MaximumMembers + 1)
             throw std::runtime_error("Too many spectator roster entries.");
         for (unsigned i = 0; i < count; ++i) {
             Member m;
@@ -240,7 +240,21 @@ std::vector<std::uint8_t> frames(std::span<const ConfirmedFrame> values) {
         w.cursor(f.cursor);
         for (auto p : f.inputs)
             input(w, p);
-        w.word(f.scene_boundary ? 1 : 0, 1);
+        if (f.game_select_owner > RacingPorts)
+            throw std::runtime_error("Invalid spectator Game Select owner.");
+        w.word((f.game_select_owner << 1U) | unsigned(f.scene_boundary), 1);
+        if (f.game_select_owner) {
+            w.word(f.vacant_seats, 1);
+            // Generation one is the original driver. Most frames need only the mask.
+            unsigned changed = 0;
+            for (unsigned p = 0; p < RacingPorts; ++p)
+                if (f.seat_leases[p] != 1)
+                    changed |= 1U << p;
+            w.word(changed, 1);
+            for (unsigned p = 0; p < RacingPorts; ++p)
+                if (changed & (1U << p))
+                    w.word(f.seat_leases[p], 8);
+        }
         w.word(f.command.size(), 2);
         if (f.command.size() > MaximumPacket - w.bytes.size())
             throw std::runtime_error("Spectator frame packet is too large.");
@@ -265,9 +279,18 @@ bool frames(std::span<const std::uint8_t> bytes, std::vector<ConfirmedFrame>& ou
             for (auto& p : f.inputs)
                 p = input(r);
             const auto scene = r.word(1);
-            if (scene > 1)
-                throw std::runtime_error("Invalid scene-boundary flag.");
-            f.scene_boundary = scene != 0;
+            if ((scene >> 1U) > RacingPorts)
+                throw std::runtime_error("Invalid spectator Game Select owner.");
+            f.scene_boundary = (scene & 1U) != 0;
+            f.game_select_owner = std::uint8_t(scene >> 1U);
+            if (f.game_select_owner) {
+                f.vacant_seats = std::uint8_t(r.word(1));
+                const auto changed = r.word(1);
+                for (unsigned p = 0; p < RacingPorts; ++p)
+                    f.seat_leases[p] = (changed & (1U << p)) ? r.word(8) : 1;
+                if (f.vacant_seats & (1U << (f.game_select_owner - 1U)))
+                    throw std::runtime_error("Spectator picker is no longer racing.");
+            }
             const auto n = r.word(2);
             if (n > ConfirmedFeed::MaximumCommand || n > bytes.size() - r.at)
                 throw std::runtime_error("Invalid spectator command size.");

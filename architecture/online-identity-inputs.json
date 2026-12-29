@@ -41,7 +41,7 @@
     "runtime-recomp/src/game/save_storage.hpp",
     "runtime-recomp/src/game/runtime_save_routing.*"
   ],
-  "identity": "cfc1d8e0d92cb35be1c6b2282a451a315aa6a097006ecd3efa8a377c9cae1a96",
+  "identity": "73cd96c00f2e625b1e003ada538a2882a90121de7c4fce3a49cd672879fabcb0",
   "inputs": {
     "modding/reference-us-v77/game_symbols.inc": {
       "sha256": "8051c44ebda26973ab921d71e90cd15f44d6b93ce00f0fb2fac80253b20dbcb5",
@@ -72,8 +72,8 @@
       "reason": "online identity changed to cfc1d8e0d92c"
     },
     "runtime-recomp/guest-hooks/hooks.toml": {
-      "sha256": "aff9466cb05074d03b7c64e315f723f4d66731650b1b37fad0a955cd107217d2",
-      "reason": "A stopped voice with no sample assigned skips an invalid decode that could fence before a valid frame. Active playback, controller inputs, packet formats and checkpoint layout are unchanged. The host supplies the startup checkpoint. The existing release gate separates v1.0.19. Build all v1.0.20 targets with the same hooks."
+      "sha256": "72339ae925e49729b8b15dc7cbcbef49c11275c7ae143c9e1af2d59c9d231a32",
+      "reason": "US offline Character Select presentation hooks and matrix symbols only. The owned payload, race simulation and peer protocol are unchanged."
     },
     "runtime-recomp/legacy-character-menu.v77.recomp-fragment.json": {
       "sha256": "82db39e16f1e30eff1851d74eaf443cd962a2b65517d95f531f4cc0924357ce0",
@@ -168,8 +168,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_checkpoint_hash.cpp": {
-      "sha256": "54aa0f947a4e5c90f8b34cbc2c3aa0346f3d1ea9c0b335664ea024423a8af197",
-      "reason": "Reuse exact XXH3 contributions for tracked unchanged memory. Wire format, inputs, canonical hashes and restore verification are unchanged."
+      "sha256": "64b9ef0a6ee74f634f3c373e228eae1ea16e4f8312292f8bfb5e58e815a39a01",
+      "reason": "Specialize page coverage for 4 KiB replay mirrors. Preserve both page checks, checkpoint bytes, hash, simulation and protocol."
     },
     "runtime-recomp/src/game/netplay/experimental_checkpoint_hash.hpp": {
       "sha256": "eebededb4ba3526024b22f63901daf4717634c1bd09acce70cf090241992c4b3",
@@ -180,8 +180,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_draw_events.h": {
-      "sha256": "6bb3ad6213c323084e27a95022443614b603f6e67d55113e08b789b066bc6b1b",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "228e13bce2549475fdb824b3c5cdee175f1fa0585505d52aaed15fe3d1bb9bca",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "runtime-recomp/src/game/netplay/experimental_eeprom.cpp": {
       "sha256": "8d63623c2e36726da9bbc5c1fcd73da47a85b6fc461b9e7f4c479e89caec27a2",
@@ -196,12 +196,12 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_epoch.cpp": {
-      "sha256": "09746eb29a448551bb0e11add43e89fe3b4c98ae2ec151c99e2306aac3224d99",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "a5f6ab0ff62d389e9feebbec669ca936dfbf2b1a2dcf56a869b3c9b6c5dd0008",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_epoch.hpp": {
-      "sha256": "b7a27bd2f58de94426d1a2606edaf8de966f8477c7b2d235edbf2acd4b09bfd1",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "886af9238102f7a970fdaa21e185b5c22bfc916c84d0c91e4f2eeaae4fc7fc7e",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_guest_memory.h": {
       "sha256": "220a8bc6ded1ee071cac40c62704a2c48fc1735b3d73c2127f81ee35bb25eea6",
@@ -220,12 +220,12 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_lobby_admission.cpp": {
-      "sha256": "edfab6ff205f5197577003a41fc582e63970cff61f135e67b2e8e39dd7f87ed0",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "d2b9f8b902bbb76f96243f71f7cf2be9f0a4d0698e1c80bfe591df0a78f6bb97",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_lobby_admission.hpp": {
-      "sha256": "b7aefa33684c133c54a843a7687844f91d44b8d7450b839544d05f4fa19acc24",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "68e9eeea082cb06c80123f3182fe6534dd5fe898f613718499a95cb14a866bbd",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_magic_codes.cpp": {
       "sha256": "08c266a82d163b38b920e640e77a5a7eab32a30f2603d87f894b917995b40fa2",
@@ -236,24 +236,24 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_network.cpp": {
-      "sha256": "c4878043f3318ce48031a47e6a1f641135d917d71387b1ce20f533b1c5dfa191",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "0af9f928ec6a11c6eeede2d3f8e40b1d912d3a16a899c3c64879391bcdea6271",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_network.hpp": {
-      "sha256": "c69ec0d1b714f14a10a51fdd8c56483556e1ee616ca225158ce171796b6c312d",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "e8dd7dc0bd7daa4c74957e06b4586eecb28b579f83b2362ec4337a3e9b8161f3",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_owned_registry.cpp": {
       "sha256": "5a31f41e2547a6dd9cc96baf5baf8c10804937d4241e967cf6401a8a105aed72",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_owner_inputs.cpp": {
-      "sha256": "e29ee01e4a21e82449368a9ed4a4534296d8124e6181f9f46f814c73d8523985",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "9442ec60bfbb12cccf4a2048b3b2032aaaadd5283652eb1aaf3b350f27c01942",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_owner_inputs.hpp": {
-      "sha256": "d190904dc4c24a8285ed6dfd24216021c61eb7367c3c39b077cc822260fde264",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "cb5d7e8bf3354192f500e8d9b553690b5d0f330fa10f96f4ba7f9e461be7c508",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/experimental_pak.cpp": {
       "sha256": "ccbc21da8252f0baa1a11d374372f207ad557205e75afa3478775cf1ed205453",
@@ -268,8 +268,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_performance.hpp": {
-      "sha256": "3a02372e1735e85ee448d06e613adff245d80b800d4d378b19c69d845c236e41",
-      "reason": "Batch the opt-in timing report on the local output stream. Counter names, controller samples, checkpoint bytes and wire format are unchanged."
+      "sha256": "99c4edd1a67c77a843916d2025a15ca9c06e08ee71bc5b15887d36678cb6fe20",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "runtime-recomp/src/game/netplay/experimental_present_gate.cpp": {
       "sha256": "11fff06bd17bc8069274e090de7f6a005972bd5c909f09d75b121e8c109f98bf",
@@ -296,8 +296,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_pump.cpp": {
-      "sha256": "6bda29d224d5030344475a8127b9061d4801e125a5f2c1dde99d86748e716130",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "59b8353356cf2e3b189d135eea05d006d5a48901405624474be9f09335f2f7c8",
+      "reason": "Sample model detail once per private camera pass, preserve its shaded UVs, avoid duplicate writes in composed presentation RAM, and count forward steps for the overlay only. No canonical simulation, inputs, packets, checkpoint or peer hash changes."
     },
     "runtime-recomp/src/game/netplay/experimental_pump.hpp": {
       "sha256": "cc0854af90a8bd12005b1dc37f76d8dfa25a6dab9ce2cf3ab56bdccfccbdebaa",
@@ -308,20 +308,20 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_rollback.cpp": {
-      "sha256": "31d7051df570a3e9f231f7f7bc4f94c2ff38fdf172b14a9a748692e1e03c3948",
-      "reason": "Move optional self-test transcript writes off the simulation thread. The live state checks are synchronous. CPU rollback presentation avoids redundant writeback to disposable decoder memory. No simulation or protocol changes."
+      "sha256": "877acb0b48f41ae2a31ddfdebdbaea384711e8c9c6629f79bb014f02882273fe",
+      "reason": "Only temporary remote throttle guesses and Auto delay recommendations change. Real input packets, confirmed simulation, checkpoints and rules are unchanged."
     },
     "runtime-recomp/src/game/netplay/experimental_rollback.hpp": {
-      "sha256": "01eab0501396bceaa41f4ad51e283888cec9aa5a1115151ac1ae23bc87cd9fbc",
-      "reason": "After verifying the full retained image, use the original allocation and tracked writes to restore every changed page. No wire, input or canonical state changes."
+      "sha256": "e6f0759d47d3f2ed122a0417734017b87fbd7075959e4caefc4e2d0d746f9745",
+      "reason": "Public eight-racer recovery reserves only private speculative images on a long gap. Confirmed simulation, input admission, wire, save and proof formats are unchanged. Local camera undo reuses a validated RAM mirror stamp with full-copy fallback."
     },
     "runtime-recomp/src/game/netplay/experimental_runtime.cpp": {
-      "sha256": "816dbff54bb4f1c4de0d8e1a8f79c8e2af6b34c512d9627d852cfa14ce46baa2",
-      "reason": "Party guests start with the existing stock music flag used by Web and Accurate. Player hosts still send the authoritative checkpoint. No wire format, guest layout or simulation rule changes."
+      "sha256": "665a611ca1714c66903bf05dfc683a0388ef0bae4fbcfe3dfe8d6b95dcd56b0b",
+      "reason": "Only the restored personal camera selects high detail and repositions animated lap text. Auto relays send the same immutable inputs closer to their live deadline during rollback. No guest rules, wire fields, ownership, canonical frame history or confirmation criteria changed."
     },
     "runtime-recomp/src/game/netplay/experimental_runtime.hpp": {
-      "sha256": "9fecfc0ea1bd29d807a295b34289d66f7e54c52902f7d387778c69059f6d46e2",
-      "reason": "Admission feedback is presentation only. Older peers skip optional DPR type 28. Checkpoint proof, Go, physics and input transport are unchanged. Arena controller input is opt-in self-test only."
+      "sha256": "4a57977f2bee04c4530fc8abf660d62fefc1d0418092e761f503068c622dbba5",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "runtime-recomp/src/game/netplay/experimental_runtime_admission.hpp": {
       "sha256": "6e2e1b60086bebaccdb50089ea5dce8c40b572fab6912b2562acc7e81211f527",
@@ -344,28 +344,28 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/experimental_timeline.hpp": {
-      "sha256": "f481dcb0f20a8197a0a3ff1ee4603a316b7aef7e7714671636696500531d4030",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "d07f283475dbfc0faf5808c78dffc5c2500c625b4b1f6783587f9d9e32c64136",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/netplay_build_identity.hpp": {
       "sha256": "63320727ba97c5174b0da31dbebeaa40ee084bc51050dc219e5a5ffd019b4388",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/netplay/netplay_protocol.cpp": {
-      "sha256": "52b8853ff84bf2a3d013dcd13eea13ef115996a1cd118de1e1ba872e7b46f433",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "4dc8c2eaf0e05beaa931de94d374c6e65f7f282f09b6826866eb070424019e68",
+      "reason": "online identity changed to 73cd96c00f2e"
     },
     "runtime-recomp/src/game/netplay/netplay_protocol.hpp": {
-      "sha256": "6e72cde8b55c350e268860040cb8ef33becb76a6f83ba1798bcc8491b8a8af68",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "a5e1db505df426e2b1e9b039f3386abf678fb64b9052361299a92802d3f36e42",
+      "reason": "online identity changed to 93c85be7a3cb"
     },
     "runtime-recomp/src/game/netplay/netplay_types.cpp": {
-      "sha256": "30205086c89e37668d89c161abf4c867383e3ab63f0bcee8a94f120edf67673a",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "68697170e562e75dcc95ff5a6badc6d571a1bbd5feca4f273186c87eba7cc81d",
+      "reason": "online identity changed to 73cd96c00f2e"
     },
     "runtime-recomp/src/game/netplay/netplay_types.hpp": {
-      "sha256": "e9a6fb777cc0d87d59e7069e66141b4708ef20eaacace65a60e33bae585d2774",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "c046059ea741a5d75b470c06779fca71331874e3807dfea208641ec81225bda9",
+      "reason": "online identity changed to 73cd96c00f2e"
     },
     "runtime-recomp/src/game/netplay/owned_menu_policy.h": {
       "sha256": "745468f00416d280be1a23e42668c15d117c7b0740a805afd9a6479195455572",
@@ -384,12 +384,12 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/src/game/party_runtime.cpp": {
-      "sha256": "8ebb246810a87e1e33ec2b4fdd7c00d75932b7b7e6823832bc65422ebe758188",
-      "reason": "Per-racer readiness is a disposable UI observation. Older peers ignore optional DPR type 28. Go, checkpoint proof, synchronization and input transport are unchanged. Arena controller inputs are opt-in self-test only."
+      "sha256": "6cdd4979ce74c155eb79a020d22e7518325d41e212e5a9b3933e2c44187cda06",
+      "reason": "Prioritize one initial host repair for an eight-racer confirmation hole beyond rolling redundancy. Same input bytes, messages, leases, per-owner limits and retry interval. Formatting also changed. The network contract is unchanged."
     },
     "runtime-recomp/src/game/party_runtime.hpp": {
-      "sha256": "e4549718d210425325bfec7d9dc7ebd88d410f89d58013a52537a33fd23ad335",
-      "reason": "Admission feedback is presentation only. Older peers skip optional DPR type 28. Checkpoint proof, Go, physics and input transport are unchanged. Arena controller input is opt-in self-test only."
+      "sha256": "05ffd380b22f227a8d6d1e7cd9a36c426cd0c5ecba3432d1fbe12a3c7933ace6",
+      "reason": "Only skip the native sleep after a completed forward tick whose next wall-clock deadline is already due. Existing wire, input, simulation, confirmation and history rules are unchanged."
     },
     "runtime-recomp/src/game/runtime_save_routing.cpp": {
       "sha256": "5ff3de1c1cec5b401b5a83348845621690e839922617a44681fc4323c9e0a297",
@@ -439,6 +439,10 @@
       "sha256": "69db87e0e04eb3c6259140bf4d78e6b1c6deaa4795d5f178b464b93fa00c6102",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
+    "runtime-recomp/symbols/character_stage_symbols.toml": {
+      "sha256": "74d8ee7a7cd0f292246cfa30523221d4bca0125694b80bd7bc50b20ce35ee24d",
+      "reason": "US offline Character Select presentation hooks and matrix symbols only. The owned payload, race simulation and peer protocol are unchanged."
+    },
     "runtime-recomp/symbols/credits_sky_symbols.toml": {
       "sha256": "251b1726a5ed6851df51b1d792de72f4df0f344ee895e966dfe3457b25cbc70f",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
@@ -451,9 +455,17 @@
       "sha256": "ca298334140d074d1e40da0c2d9b369b268c96266ed566ce742d668aacf29929",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
+    "runtime-recomp/symbols/eight_humans_symbols.toml": {
+      "sha256": "2530212f690c403e45450d9d8e9805a343c27379d95c6dfd19d1ecf6d2a12b89",
+      "reason": "online identity changed to d2cf94350d8a"
+    },
     "runtime-recomp/symbols/enhancements_symbols.toml": {
       "sha256": "1288f1dd49ae5f5bbf966fa8fcba69f67bc8edfb8e1cd28cd5e7db52eec473ea",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+    },
+    "runtime-recomp/symbols/final_lap_symbols.toml": {
+      "sha256": "c49f960312c0137a1449d91063cb605cb3fad6e32a0ec270d1338f41221a4efd",
+      "reason": "Offline final-lap PCM reads a race flag and does not write guest state. Frozen sessions retain the old policy. All 45 generated source units match main byte for byte on both v77 and v80."
     },
     "runtime-recomp/symbols/hud_layout_code_symbols.toml": {
       "sha256": "f7b4d30b95a13f4af29bd77436cf8710f58953158856dce8f2d9776a9b542ece",
@@ -462,6 +474,10 @@
     "runtime-recomp/symbols/hud_layout_symbols.toml": {
       "sha256": "4fe06836aa97df68351cdb1db39f3b7bac1d79954be25be0becf5ebb41e2f1ba",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+    },
+    "runtime-recomp/symbols/jointventure_symbols.toml": {
+      "sha256": "778a6ac1b58b5e0012aa19e3b8d579135a80edbf9f0e75c675000253e960e9fc",
+      "reason": "Same jointventure-eight-v1 change set (never released): leftover dialogue window closed at level load, level fades cover the whole own view"
     },
     "runtime-recomp/symbols/legacy_world_symbols.toml": {
       "sha256": "0a3451072470727f05744fd2cf3d6e4b26dec7f5f425376ad7328ccc38934b9c",
@@ -524,8 +540,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/tests/replay_probe/owned_game.hpp": {
-      "sha256": "46d261cee3f4d49bfd815cae65f4b3547b824065039c4e38b6b16f01562f24d1",
-      "reason": "Official Rollback v1 is negotiated separately. The regular peer contracts, input packets and simulation steps are unchanged. The local scheduler samples unsent inputs only. Restored RAM and controller packs retain byte validation, and audio task reuse checks scratch state and all referenced blocks before replaying the same writes. Presentation snapshots stay private to the renderer."
+      "sha256": "adb394a90456f4dbb5942f3a28838295ee7272f19e059b05b377102c512ad691",
+      "reason": "Presentation-only local music and screenshots, a bounded retry before initial route admission, and wall-clock scheduling of existing queued input. No changed simulation, checkpoint representation, verification or wire format."
     },
     "runtime-recomp/tests/replay_probe/probe_audio.c": {
       "sha256": "51793a68a6f51bbf82f5bf4319ceb60a8a39bc02b0976470e5e22a8d42152ef1",
@@ -552,12 +568,12 @@
       "reason": "Official Rollback v1 is negotiated separately. The regular peer contracts, input packets and simulation steps are unchanged. The local scheduler samples unsent inputs only. Restored RAM and controller packs retain byte validation, and audio task reuse checks scratch state and all referenced blocks before replaying the same writes. Presentation snapshots stay private to the renderer."
     },
     "runtime-recomp/tests/replay_probe/probe_bridge.c": {
-      "sha256": "e9ebea70dcfd4b286b19560067648a5710d27fd13e72d05acc33e47d47aea057",
-      "reason": "Official Rollback v1 is negotiated separately. The regular peer contracts, input packets and simulation steps are unchanged. The local scheduler samples unsent inputs only. Restored RAM and controller packs retain byte validation, and audio task reuse checks scratch state and all referenced blocks before replaying the same writes. Presentation snapshots stay private to the renderer."
+      "sha256": "8e90b33a8f7ae26024caddce26c837a5a5c82f9897afcf7d74d252a4d965ce21",
+      "reason": "Checked guest accesses debit the same per-frame operation budget at each call. The private trampoline accounts for inline memory accesses at observation boundaries, including faults, DSP and nested calls. All lane, address, watchpoint and input checks, guest data, wire format and simulation identity remain unchanged."
     },
     "runtime-recomp/tests/replay_probe/probe_bridge.h": {
-      "sha256": "893652acb1858fd5a93e17f1a8dd720e6634b532212096b123b87ddd34f91c03",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "b3cf170100ddcf5ba9c82a3afba2c5e04e1182364100449d3117bd8b1da6e0e0",
+      "reason": "Checked guest accesses debit the same per-frame operation budget at each call. The private trampoline accounts for inline memory accesses at observation boundaries, including faults, DSP and nested calls. All lane, address, watchpoint and input checks, guest data, wire format and simulation identity remain unchanged."
     },
     "runtime-recomp/tests/replay_probe/probe_component.c": {
       "sha256": "022cc844ac8a5879168e82dd79035c98ebe2203eadabf4268cff0559c58979c3",
@@ -568,8 +584,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/tests/replay_probe/probe_driver.cpp": {
-      "sha256": "265c4bce0198fe111306777d523748aff5718377f9a04f83b36698f43838dd3b",
-      "reason": "Official Rollback v1 is negotiated separately. The regular peer contracts, input packets and simulation steps are unchanged. The local scheduler samples unsent inputs only. Restored RAM and controller packs retain byte validation, and audio task reuse checks scratch state and all referenced blocks before replaying the same writes. Presentation snapshots stay private to the renderer. The final layout pass is token-identical to the reviewed source."
+      "sha256": "a336224bc2a0d62c463c118e1fc386aa338443624201eacbb0bfe10aa539164f",
+      "reason": "Presentation-only local music and screenshots, a bounded retry before initial route admission, and wall-clock scheduling of existing queued input. No changed simulation, checkpoint representation, verification or wire format."
     },
     "runtime-recomp/tests/replay_probe/probe_driver.hpp": {
       "sha256": "630fb96603ea6f9d3abc2a6554c63d1acbaa43b5dc741e767df06a2d154660f6",
@@ -583,17 +599,33 @@
       "sha256": "b3596a6727f899508d111e5a73acf755822d42e6901b7d89a95c546ae708d89b",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
+    "runtime-recomp/tests/replay_probe/probe_eight.cpp": {
+      "sha256": "eb2bfe4d337b1a82b10e6ff1f2211b2a5a68a58edc1b980676b676d0c90c7ebe",
+      "reason": "Reuse the unpublished camera image for render entry, preserving ready views, canonical state, timing, checkpoint bytes and all inputs. Formatting also changed. The network contract is unchanged."
+    },
+    "runtime-recomp/tests/replay_probe/probe_eight.h": {
+      "sha256": "fd0c769ce2d1bc1d7c14a0e3b291ade4eb97ca8e898034f021e0c6bafba1c8c8",
+      "reason": "Only the restored personal camera selects high detail and repositions animated lap text. Auto relays send the same immutable inputs closer to their live deadline during rollback. No guest rules, wire fields, ownership, canonical frame history or confirmation criteria changed."
+    },
+    "runtime-recomp/tests/replay_probe/probe_extras.cpp": {
+      "sha256": "52b55c749a771724f50456e16cec3b11d57e27c25300e3f7b7b513414b76817c",
+      "reason": "online identity changed to a63335bc737f"
+    },
     "runtime-recomp/tests/replay_probe/probe_input.c": {
-      "sha256": "40eef7c9fdd82da5e1247711b9cca1ef38852176681b5e3addb819eca1d7ced7",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "45c7f32cab7683c4cd92df45b835e781b46e49dc5630f9c96e7edbbdfca66622",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "runtime-recomp/tests/replay_probe/probe_input.cpp": {
       "sha256": "745c252843a2d6bf8f3ceb393c183813b2e61990dca2deaf45b42e1d0853e0bf",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/tests/replay_probe/probe_input.h": {
-      "sha256": "4792fa733f9e5e0185058d8df91a984f050bb7faa4e62fbdb9cc43e8bb75faf3",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "dbd3a21d3cc05972e8fab8da932f50e628a2f48a4b7723edcc166b708927017a",
+      "reason": "online identity changed to d2cf94350d8a"
+    },
+    "runtime-recomp/tests/replay_probe/probe_jointventure.cpp": {
+      "sha256": "20a81230dc21b183c8d4c07219c4b1158258cbadce6dd7f3456bbafe6515c6e7",
+      "reason": "Both owners approved expanded JOINTVENTURE for v77 and v80. Prevent overflow on return from JOINTVENTURE races by suppressing secondary racer models in the hidden hub pass only. Restore before local rendering. Log all eight ports. Wait for all eight human finishes in ordinary Adventure races on both revisions under the approved expanded finish rule."
     },
     "runtime-recomp/tests/replay_probe/probe_link_canary.c": {
       "sha256": "4b901f1455f3fb3c1a32a8e1ed153f3b2db777dcc56fb7e14a246e7021a78287",
@@ -620,12 +652,16 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/tests/replay_probe/probe_memory_inline.h": {
-      "sha256": "bb9e045b74973eb2184150d1dcc511bd8a920c14dc5dab42236e9afbafd845b0",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "700f4009cedb69359f4006f44b90fb76fbafec04f03179c5cd0244e4154eba2f",
+      "reason": "Checked guest accesses debit the same per-frame operation budget at each call. The private trampoline accounts for inline memory accesses at observation boundaries, including faults, DSP and nested calls. All lane, address, watchpoint and input checks, guest data, wire format and simulation identity remain unchanged."
+    },
+    "runtime-recomp/tests/replay_probe/probe_modes.cpp": {
+      "sha256": "442e0798b42f8d4d9b0a3ec704cbb0e28724abfffe06cbb2f4ff1679cd78cf98",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "runtime-recomp/tests/replay_probe/probe_native.c": {
-      "sha256": "f3217799affdf4b7ae6ad0721a3749b062160e3036e02222a30da14e3f6e2eb0",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "9611247b6b56474115fb6b9bffa7a516680ea480d17c11f41bdb254430b09536",
+      "reason": "Sample model detail once per private camera pass, preserve its shaded UVs, avoid duplicate writes in composed presentation RAM, and count forward steps for the overlay only. No canonical simulation, inputs, packets, checkpoint or peer hash changes."
     },
     "runtime-recomp/tests/replay_probe/probe_native_entry.h": {
       "sha256": "a568110526ac68de5a9a1056c82c4fab67c92eb1d5a3c954999b2e8b6940749d",
@@ -660,16 +696,20 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "runtime-recomp/tests/replay_probe/probe_policies.cpp": {
-      "sha256": "b61b1792acf9a277166e52b8c0d466fcc600304b30937c90d349c900e531427f",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "4f21f67ed7bce0b00102d8f3f4da3e735890bc407f47eb3b51382575a23625ae",
+      "reason": "Presentation only. Apply the chosen HUD projection to each personal camera and place map pictures on the corresponding physical driver. No simulation or protocol change."
     },
     "runtime-recomp/tests/replay_probe/probe_presentation.c": {
-      "sha256": "4bbb145f1a52d0dd79cf118a0d8cb7cddbf7dbcb9c778d35f4c7b9675b53d809",
-      "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+      "sha256": "0d2993f505afd4e74761359c49f6fc04ba9628ec7e691a3ce95e93830f9b70be",
+      "reason": "Formatting only. The pinned formatters preserve C and C++ tokens, guest logic, packet contents and every network identity."
     },
     "runtime-recomp/tests/replay_probe/probe_presentation.h": {
       "sha256": "9674bba2c935ed53e52102f38ecd57317f0059ddb5344628506efa63d13d9dd5",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+    },
+    "runtime-recomp/tests/replay_probe/probe_rankings.cpp": {
+      "sha256": "41d4f2900e9131a7b9e59a6e03cd8a1ca212a8ef33056f34d37c116ce4c9af23",
+      "reason": "OfficialRollbackVersion 4 gates official finish-order handoff, seat generations and spectator metadata before admission. Peer-hosted lobbies have no picker and unchanged bytes, simulation and ownership."
     },
     "runtime-recomp/tests/replay_probe/probe_save.c": {
       "sha256": "f42a69f93fc95136015431bc2729e3d2db8c613142aa01e213801779ac855133",
@@ -683,9 +723,17 @@
       "sha256": "fec7087ca191944522d48dd72e5822ffe5c9209c1f532a856944d4dd0436d3f9",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
+    "runtime-recomp/tests/replay_probe/probe_select.cpp": {
+      "sha256": "2ac3daf7d97f20ba541c2658747bc99dfb591abd77f313a5c1063c0b3da8fd61",
+      "reason": "Official eight-seat picture budgeting, timing counters and vehicle menu overlays only. No simulation, input, protocol, save or checkpoint changes."
+    },
     "runtime-recomp/tests/replay_probe/probe_service_shims.cpp": {
       "sha256": "31e3ee096f4ea16f5189298852854aa2ae1f77d4e48393ee3062aa9cd48f4639",
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
+    },
+    "runtime-recomp/tests/replay_probe/probe_signs.cpp": {
+      "sha256": "7cd8eb98b95edb0f347114cb5d42d70db394270df0b7feacf805ba3820978f8c",
+      "reason": "online identity changed to d2cf94350d8a"
     },
     "scripts/audio_queue_policy.py": {
       "sha256": "9f0594b0493d953280510389249fb9eb528f195fe51c55368f7d8d662b6a4733",
@@ -716,8 +764,8 @@
       "reason": "Recorded before per-input reasons existed; earlier reasons are in the git history of this file."
     },
     "scripts/generate_replay_probe.py": {
-      "sha256": "c8e5aaa35be046c47f16eef0fee365d5906a95917f660becfa38d17f5cb3af27",
-      "reason": "Custom Soundtracks only changes local offline music presentation. Ranked and online sessions leave playback disabled. The replay probe hash records unchanged online control flow."
+      "sha256": "d113fc8d52e0032a32e85ace53236594cba21ab1a1fbf3e2a550a68949df467a",
+      "reason": "Refresh the source check for a space removed before WorldSlot's Member parameter in runtime_legacy_mods.cpp. Generator output and peer simulation are unchanged."
     },
     "scripts/generate_revision_policy.py": {
       "sha256": "bafbefad41542e00b6c5ec13b02acde69dda7f48e34025f46d92d028da6427b9",

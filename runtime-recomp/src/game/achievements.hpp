@@ -44,7 +44,26 @@ struct Sample {
         trophies = 0, bosses = 0, laps = 0, race_type = -1, tt_ticks = 0, trophy_world = 0, trophy_round = 0;
     std::uint32_t settings = 0;
     std::array<std::uint32_t, 34> course_flags{};
-    std::array<Racer, 4> racers{};
+    std::array<Racer, 8> racers{};
+    std::uint8_t seats = 0;
+    bool participating(unsigned port) const noexcept {
+        return port < racers.size() && (!seats || (seats & (1U << port)));
+    }
+    // Convert Settings slots to stable controller owners on the captured copy.
+    // Never consult a newer world's mapping when this frame is confirmed.
+    template <class PortForSlot> void assign_ports(PortForSlot port_for_slot) {
+        const auto by_slot = racers;
+        racers = {};
+        for (auto racer : by_slot) {
+            if (!racer.address || unsigned(racer.player) >= racers.size())
+                continue;
+            const auto port = port_for_slot(unsigned(racer.player));
+            if (participating(port)) {
+                racer.player = int(port);
+                racers[port] = racer;
+            }
+        }
+    }
 };
 struct Entry {
     bool unlocked = false, restored = false, modded = false;
@@ -72,7 +91,7 @@ struct Toast {
     bool preview = false;
 };
 const std::vector<Definition>& catalogue();
-Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision) noexcept;
+Sample capture(const std::uint8_t* ram, std::size_t bytes, unsigned revision, unsigned players = 4) noexcept;
 void configure(const std::filesystem::path& root);
 void select_profile(std::string account, std::uint64_t generation);
 void import_device(std::uint64_t generation, std::uint64_t epoch);

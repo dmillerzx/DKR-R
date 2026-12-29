@@ -14,12 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / "runtime-recomp"
 HEADER = RUNTIME / "src/game/netplay/legacy_identity.hpp"
 DOC = ROOT / "docs/contracts/ONLINE_IDENTITY.md"
-# sha256("<shipped v1.0.15 value>|checkpoints-127-v1"); the v1.0.15 values are
-# in docs/notes/2026-11-13-fold-v1015.md and the derivation in
-# docs/contracts/ONLINE_IDENTITY.md.
+# sha256("<eight-racers-winner-track-v1 value>|jointventure-eight-finish-all-v2"); the earlier
+# values and the derivation are in docs/contracts/ONLINE_IDENTITY.md.
 CONTRACTS = {
-    "77": "5e4546d1209d785da50787207228884e02a47a6a8aad06838c3df1243dd321d4",
-    "80": "a52b30e2761b60e7526296858cf858478244b1d6308b63174c9e5310f1d9d57b",
+    "77": "826e882f2f2f7551673016269dc2e5a290e37db1845522c81564be4f23f41849",
+    "80": "2a501f3d67aa0460c131c5b102f678d96cd8489d6f055c80b379b70aa939ef50",
 }
 # The digests v1.0.15 appended to the owned adapter identity, in order
 # (experimental_runtime.cpp runtime_engine_identity).
@@ -37,7 +36,7 @@ class OnlineIdentityTests(unittest.TestCase):
         self.assertIn('dkr_read_network_compatibility("${CMAKE_CURRENT_LIST_DIR}/../NETWORK_COMPATIBILITY")', cmake)
         self.assertIn('DKR_RELEASE_VERSION="${DKR_RELEASE_VERSION}"', cmake)
         self.assertIn('DKR_NETWORK_RELEASE_VERSION="${DKR_NETWORK_RELEASE_VERSION}"', cmake)
-        self.assertEqual((ROOT / "NETWORK_COMPATIBILITY").read_text(encoding="ascii").strip(), "1.0.20")
+        self.assertEqual((ROOT / "NETWORK_COMPATIBILITY").read_text(encoding="ascii").strip(), "1.0.22")
 
     def network_release(self, pin):
         with tempfile.TemporaryDirectory() as scratch:
@@ -50,7 +49,7 @@ class OnlineIdentityTests(unittest.TestCase):
                 encoding="utf-8",
             )
             return subprocess.run(
-                ["cmake", "-DDKR_RELEASE_VERSION=1.0.21-rc2", "-DDKR_NETWORK_RELEASE_VERSION=9.9.9", "-P", str(script)],
+                ["cmake", "-DDKR_RELEASE_VERSION=1.0.23-rc2", "-DDKR_NETWORK_RELEASE_VERSION=9.9.9", "-P", str(script)],
                 capture_output=True,
                 text=True,
             )
@@ -59,7 +58,7 @@ class OnlineIdentityTests(unittest.TestCase):
     def test_future_package_and_stale_cache_do_not_change_network_release(self):
         done = self.network_release(ROOT / "NETWORK_COMPATIBILITY")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("package=1.0.21-rc2 network=1.0.20", done.stderr)
+        self.assertIn("package=1.0.23-rc2 network=1.0.22", done.stderr)
 
     @unittest.skipUnless(shutil.which("cmake"), "needs cmake")
     def test_network_release_requires_a_single_numeric_version(self):

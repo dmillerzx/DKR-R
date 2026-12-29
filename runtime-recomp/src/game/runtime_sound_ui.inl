@@ -410,14 +410,14 @@ template <typename Content> void DrawSoundCard(float width, Content&& content) {
     });
 }
 
-// The 3-4 player race music option, in the page header (.snd-multiplayer).
+// Multiplayer race music, in the page header (.snd-multiplayer).
 void DrawSoundMultiplayerMusic(float width) {
     bool value = dkr::runtime::enhancements::multiplayer_race_music_requested();
     const PaddockType strong = PaddockReading(15.0F, true, 1.4F);
     const PaddockType note_type = PaddockReading(14.0F, false, 1.45F);
     constexpr std::string_view kLabel = "Multiplayer music";
     constexpr std::string_view kDescription = "Keep music on with 3\xE2\x80\x93"
-                                              "4 players.";
+                                              "8 players.";
     const float text_width =
         std::ceil(std::max(PaddockMeasure(strong, kLabel), PaddockMeasure(note_type, kDescription)));
     const float text_height = strong.line + 3.0F + note_type.line;
@@ -460,6 +460,97 @@ void DrawSoundMultiplayerMusic(float width) {
     PaddockTextStyle style;
     style.colour = PaddockRgb(kSndText);
     PaddockTextAt(front, tip, {a.x + 14.0F, a.y + 12.0F}, tip_width - 28.0F, kTip, style);
+}
+
+void DrawSoundMicrophone(float width, bool entered) {
+    static std::vector<std::string> inputs;
+    auto& test = g_voice_test;
+    test.shown = true;
+    const auto view = dkr::voice::room.view(dkr::voice::Clock::now());
+    const bool locked = VoiceInputTest::armed(view);
+    if (entered) {
+        test.stop();
+        inputs = VoiceInputNames();
+    }
+    ImGui::PushID("sound-microphone");
+    DrawSoundCard(width, [&](float inner) {
+        DrawSoundCardHead("Microphone", "Choose the input for Race Voice and Proximity.", inner, 0.F, [] {});
+        PaddockGap(10.F);
+        int ducking = dkr::runtime::audio::voice_ducking.setting.load();
+        if (OlSelect("voice-ducking", "Game audio ducking", &ducking,
+                     {"Off", "Light (40%)", "Normal (70%)", "Strong (85%)"}, inner)) {
+            dkr::runtime::audio::voice_ducking.setting = ducking;
+            SaveSettings();
+        }
+        OlParagraph("Lower music and effects while other players speak. Your microphone stays at its usual level.",
+                    14.F, kSndMuted, inner);
+        PaddockGap(12.F);
+        std::vector<std::string> labels{"System default"};
+        int selected = 0;
+        for (const auto& name : inputs) {
+            if (std::count(inputs.begin(), inputs.end(), name) != 1)
+                continue;
+            if (name == g_voice_input_device)
+                selected = int(labels.size());
+            labels.push_back(name);
+        }
+        const int missing = !g_voice_input_device.empty() && !selected ? int(labels.size()) : -1;
+        if (missing >= 0) {
+            selected = missing;
+            labels.push_back("Unavailable - " + g_voice_input_device);
+        }
+        if (OlSelect("input", "Input device", &selected, labels, inner, locked) && !locked && selected != missing) {
+            test.stop();
+            g_voice_input_device = selected ? labels[selected] : "";
+            SaveSettings();
+        }
+        PaddockGap(12.F);
+        const bool stack = inner < 360.F;
+        const float button = stack ? inner : (inner - 10.F) * .5F;
+        {
+            const OlDisabled unavailable(locked || selected == missing);
+            if (OlButton(test.device ? "Stop test" : "Test microphone", OlTone::Plain, button)) {
+                if (test.device)
+                    test.stop();
+                else
+                    test.start(view);
+            }
+        }
+        if (stack)
+            PaddockGap(8.F);
+        else
+            ImGui::SameLine(0.F, 10.F);
+        if (OlButton("Refresh devices", OlTone::Plain, button)) {
+            test.stop();
+            inputs = VoiceInputNames();
+        }
+        PaddockGap(12.F);
+        if (test.device) {
+            const auto at = ImGui::GetCursorScreenPos();
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(at, {at.x + inner, at.y + 10.F}, PaddockCol(0x061D2C), 5.F);
+            if (test.level > 0.F)
+                draw->AddRectFilled(at, {at.x + inner * test.level, at.y + 10.F},
+                                    PaddockCol(test.level > .98F ? kSndMuteRed : kOlGo), 5.F);
+            ImGui::Dummy({inner, 10.F});
+            PaddockGap(6.F);
+        }
+        if (locked)
+            OlParagraph("Choose Listen only or turn Race Voice off before changing or testing your input.", 14.F,
+                        kSndMuted, inner);
+        else if (selected == missing)
+            OlParagraph("Reconnect your microphone and refresh, or select another input.", 14.F, kOlAmber, inner);
+        else if (test.device)
+            OlParagraph(test.detected ? "Input detected. The meter shows your live level."
+                                      : "Speak into your microphone to check the level.",
+                        14.F, kSndText, inner);
+        else if (*test.result)
+            OlParagraph(test.result, 14.F, kSndText, inner);
+        else
+            OlParagraph("Test for 10 seconds. Only you see the level. Audio is never saved or sent to the lobby.", 14.F,
+                        kSndMuted, inner);
+    });
+    ImGui::PopID();
 }
 
 void DrawSoundPage(float available_width, bool live = false) {
@@ -591,6 +682,8 @@ void DrawSoundPage(float available_width, bool live = false) {
         }
         ImGui::EndDisabled();
     });
+    PaddockGap(16.F);
+    DrawSoundMicrophone(width, entered);
     if (!modern) {
         ImGui::PopStyleVar();
         return;

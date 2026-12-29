@@ -56,8 +56,8 @@
 | Feature | Android Handheld Implementation |
 | :--- | :--- |
 | **Mobile TBDR Tuning** | Clamps internal resolution to `2x`/`1x`, `MSAA2x`, `ColorFormat::Standard`, `idleWorkActive = false`, and anisotropy `<= 4x` to prevent Adreno tile-memory stalls |
-| **Adreno 650 & 8xx Crash Guards (`fe757f0`)** | Disables `water_ray_queries` on Android/Adreno 8xx cold boot, surfaces native startup crash dialogs, guards null `vkCreate*Pipelines` handles, and decouples desktop-only v1.0.22 RT64 patches (`38b6892`) |
-| **Upstream v1.0.22 Classic Parity** | Tracks `upstream/release/v1.0.22-classic` with 8-player online lobbies (Compatibility Mode for 4-racer lobbies), 2-player `JOINTVENTURE` co-op Adventure, and Japan v1.0 offline ROM support |
+| **Adreno 650 & 8xx Crash Guards (`fe757f0`)** | Disables `water_ray_queries` on Android/Adreno 8xx cold boot, surfaces native `ApplicationExitInfo` startup crash dialogs, and guards null `vkCreate*Pipelines` handles |
+| **Upstream v1.0.27 Parity** | Tracks `ThatGuyMcd/DKR-R` `v1.0.27` with streamed animation & water replacement texture hotfixes, 8-player online lobbies / `JOINTVENTURE` co-op Adventure, and Japan v1.0 offline ROM support |
 | **Handheld Defaults** | Defaults to Modern 60 FPS interpolated presentation, `16:9` widescreen, sky-reflection water, and `sensorLandscape` orientation |
 | **HUD & Shadow Restoration** | Restores HUD visibility and shadow-scope environment color across modern presentation passes |
 | **Android Lifecycle & SAF** | `WindowInsetsController` sticky immersive mode, in-app SAF ROM import, and `DKRCrashReports` diagnostics |
@@ -151,7 +151,7 @@ controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE
 
 ## Documentation and contributing
 
-- [All current guides](docs/README.md), [release notes](docs/releases/1.0.18/RELEASE-NOTES.txt)
+- [All current guides](docs/README.md), [release notes](docs/releases/1.0.27/RELEASE-NOTES.txt)
   and [known limitations/validation](RELEASE-VALIDATION.md).
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [building](docs/BUILDING.md),
   [development](docs/DEVELOPMENT.md) and [contributing](CONTRIBUTING.md).

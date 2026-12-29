@@ -13,9 +13,8 @@ ach::Toast g_achievement_toast;
 double g_achievement_toast_started = 0;
 SDL_AudioDeviceID g_achievement_audio = 0;
 
-void AchievementChime(float gain = 1.F) {
-    if (gain <= 0.F)
-        return;
+std::future<void> g_achievement_playback;
+void QueueAchievementChime(float volume) {
     if (!g_achievement_audio) {
         SDL_AudioSpec wanted{}, actual{};
         wanted.freq = 48000;
@@ -28,7 +27,6 @@ void AchievementChime(float gain = 1.F) {
         SDL_PauseAudioDevice(g_achievement_audio, 0);
     }
     std::vector<float> samples(48000 * 2 * 3 / 5);
-    const float volume = gain * .10F * dkr::runtime::audio::sound_effects_volume();
     for (unsigned i = 0; i < samples.size() / 2; ++i) {
         const float t = float(i) / 48000.F;
         const float envelope = std::min(t * 90.F, 1.F) * std::exp(-6.F * t);
@@ -40,7 +38,23 @@ void AchievementChime(float gain = 1.F) {
     SDL_ClearQueuedAudio(g_achievement_audio);
     SDL_QueueAudio(g_achievement_audio, samples.data(), Uint32(samples.size() * sizeof(float)));
 }
+void AchievementChime(float gain = 1.F) {
+    const float volume = gain * .10F * dkr::runtime::audio::sound_effects_volume();
+    if (volume <= 0.F)
+        return;
+    // SDL device startup can block for several frames. Only one sound owns the queue.
+    if (g_achievement_playback.valid() &&
+        g_achievement_playback.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    try {
+        g_achievement_playback = std::async(std::launch::async, QueueAchievementChime, volume);
+    } catch (const std::system_error&) {
+        // Notifications and progress remain available if the sound cannot start.
+    }
+}
 void ReleaseAchievementAudio() {
+    if (g_achievement_playback.valid())
+        g_achievement_playback.wait();
     if (g_achievement_audio) {
         SDL_CloseAudioDevice(g_achievement_audio);
         g_achievement_audio = 0;
@@ -266,7 +280,8 @@ void DrawAchievementPreferences(float width, const ach::View& state) {
             g_reset_collection_epoch = state.epoch;
             g_achievement_cloud_reset = true;
         }
-        if (state.sync_ready && !state.resetting && state.device_progress && SettingsButton("Import device achievements")) {
+        if (state.sync_ready && !state.resetting && state.device_progress &&
+            SettingsButton("Import device achievements")) {
             g_achievement_import_generation = state.generation;
             g_achievement_import_epoch = state.epoch;
             g_achievement_import = true;
@@ -624,7 +639,8 @@ void DrawAchievementsPage(float width) {
     if (BeginPaddockModalWindow("Reset synced achievements##confirm", ImGuiWindowFlags_AlwaysAutoResize)) {
         DetailText("Clear all badges and progress for this Discord profile on every device? Offline devices will "
                    "clear their old progress when they reconnect. This requires a connection and cannot be undone. "
-                   "Game saves and signed-out achievements stay on this device.", confirmation_width);
+                   "Game saves and signed-out achievements stay on this device.",
+                   confirmation_width);
         DumpActionRow actions(confirmation_width);
         if (actions.Button("Cancel"))
             ImGui::CloseCurrentPopup();
@@ -636,7 +652,8 @@ void DrawAchievementsPage(float width) {
     }
     if (BeginPaddockModalWindow("Import device achievements##confirm", ImGuiWindowFlags_AlwaysAutoResize)) {
         DetailText("Merge new signed-out progress from this device into this Discord profile? Only import your own "
-                   "badges. Each badge or progress increase can be imported once. The signed-out copy stays here.", confirmation_width);
+                   "badges. Each badge or progress increase can be imported once. The signed-out copy stays here.",
+                   confirmation_width);
         DumpActionRow actions(confirmation_width);
         if (actions.Button("Merge my progress")) {
             ach::import_device(g_achievement_import_generation, g_achievement_import_epoch);

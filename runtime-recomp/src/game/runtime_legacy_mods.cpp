@@ -1,3 +1,4 @@
+#include "netplay/eight_racer_block.h"
 #include "display_list_symbols.hpp"
 #include "legacy_world_symbols.hpp"
 #include "guest_call_context.hpp"
@@ -15,11 +16,23 @@
 #include "vehicle_lighting/road_wheels.h"
 #include "vehicle_lighting/road_wheels.hpp"
 #include <bit>
+#include "mods/magic_code_library.hpp"
+#include "session_content/policy.hpp"
+#include <cstdlib>
+#include <optional>
+#include <utility>
+#include <string_view>
 #include "mods/magic_code_package.hpp"
 #include "atomic_snapshot.hpp"
 #include "custom_tracks.hpp"
 #include "runtime_netplay.hpp"
 #include "game_payload.hpp"
+#if DKR_RUNTIME_HAS_RT64
+#include "character_stage_symbols.hpp"
+#include "display_settings/policy.hpp"
+#include "revision_addresses.hpp"
+#include "runtime_enhancements.hpp"
+#endif
 #include "mods/legacy_runtime_assets.hpp"
 #include "mods/legacy_runtime_io.hpp"
 #include "mods/legacy_track_menu_adapter.hpp"
@@ -28,6 +41,7 @@
 #include "mods/legacy_character_menu_render.hpp"
 #include "mods/legacy_character_stage.hpp"
 #include "mods/legacy_character_presentation.hpp"
+#include "mods/offline_top_four.hpp"
 #include "mods/legacy_heap_policy.hpp"
 #include "mods/legacy_asset_capacity.hpp"
 #include "mods/legacy_model_safety.hpp"
@@ -73,6 +87,7 @@ struct CharacterState {
     mods::CharacterAiState ai;
     std::unique_ptr<mods::CharacterMenuAdapter> selector;
     mods::CharacterStage stage;
+    mods::CharacterStageWideScene stage_scene;
     mods::CharacterMenuRenderer hints;
     mods::CharacterPresentation presentation;
     bool menu_active = false;
@@ -140,6 +155,12 @@ const GamePayload* guest_payload() {
 }
 std::size_t guest_memory_size() {
     return private_world ? 8U * 1024 * 1024 : recomp::mem_size;
+}
+// The vehicle picker of a 5 to 8 racer online world also reads what players 5
+// to 8 chose and pressed, in that world's own block above retail RAM.
+std::size_t vehicle_menu_memory_size(const std::uint8_t* rdram) {
+    return private_world && dkr_eight_setup_players(rdram) ? DKR_EIGHT_BLOCK - 0x80000000U + DKR_EIGHT_BYTES
+                                                           : guest_memory_size();
 }
 bool owns_level(std::int32_t level) {
     const auto& world = current_world();
@@ -708,6 +729,85 @@ extern "C" void dkr_legacy_character_ai_event(std::uint8_t* rdram, recomp_contex
         legacy::fail(e.what());
     }
 }
+namespace {
+bool local_character_stage() {
+    using namespace dkr::runtime;
+    return !legacy::private_world && !legacy::frozen_online_resources() &&
+           dkr::session_content::running_active.load() && !dkr::session_content::running_online.load() &&
+           dkr::session_content::running_enabled.load() && !time_trial::active() && !netplay::session().active();
+}
+} // namespace
+
+extern "C" void dkr_character_stage_scene(std::uint8_t* rdram, recomp_context* ctx, unsigned event) {
+#if DKR_RUNTIME_HAS_RT64
+    using namespace dkr::runtime;
+    if (legacy::private_world)
+        return;
+    const auto state = legacy::characters.load();
+    if (!state || !state->menu_active || !state->selector || state->selector->entries().size() != 3)
+        return;
+    auto& scene = state->stage_scene;
+    const std::span memory{rdram, legacy::guest_memory_size()};
+    if (event != 1) {
+        // Render return restores guest state before menu input. The label
+        // callback may consume this pair once, until mode_menu returns.
+        state->stage.restore_wide(memory, scene);
+        if (event != 2)
+            scene.labels.reset();
+        if (event == 0)
+            scene.armed = dkr::mods::mixed_stage_bounds(scene.bounds) && local_character_stage();
+        return;
+    }
+    if (!scene.armed)
+        return;
+    scene.armed = false;
+    const auto* payload = active_payload();
+    const bool offline = local_character_stage();
+    if (!payload || !payload->stage_camera || !offline ||
+        (payload->revision != rom::Revision::UsV77 && payload->revision != rom::Revision::UsV80) ||
+        !enhancements::modern_presentation_enabled() || !enhancements::fit_to_window_enabled() ||
+        !dkr::display::active_wide_16_9.load())
+        return;
+    const auto settings = dkr::display::published.load();
+    if (settings->stereo.mode != dkr::display::StereoMode::Off)
+        return;
+    // A forced aspect describes the fitted world, independent of the
+    // output letterbox. Match-window uses the renderer's physical dimensions.
+    const auto ratio = dkr::display::Ratios[unsigned(dkr::display::normalise(*settings).aspect)];
+    const unsigned width = ratio.numerator ? unsigned(ratio.numerator) : dkr::display::output_width.load();
+    const unsigned height = ratio.denominator ? unsigned(ratio.denominator) : dkr::display::output_height.load();
+    const auto& a = revision_addresses::current();
+    const auto word = [&](std::uint32_t address) {
+        return MEM_W(0, static_cast<gpr>(static_cast<std::int32_t>(address)));
+    };
+    constexpr int menu_mode = 1, character_select = 3;
+    if (word(a.GameMode) != menu_mode || word(a.CurrentMenuId) != character_select || word(a.MenuDelay) != 0 ||
+        word(a.ViewportLayout) != 0 || word(a.ActiveCameraId) != 0 || (word(a.ScreenViewports + 0x30) & 1))
+        return;
+    GuestCallContext active(*ctx);
+    payload->stage_camera(rdram, active.get()); // Includes the native cutscene camera bank.
+    const auto& matrices = character_stage_symbols::for_revision(payload->revision == rom::Revision::UsV80);
+    try {
+        scene.armed = true;
+        const dkr::mods::CharacterStageWideTrialInput input{true, offline, dkr::mods::mixed_stage_bounds(scene.bounds),
+                                                            width, height};
+        if (state->stage.present_wide(memory, scene, input, matrices, std::uint32_t(active->r2)) && !scene.logged) {
+            std::fprintf(stderr, "[legacy][stage] 16:9 mixed layout active, scaled heights %.2f %.2f %.2f\n",
+                         scene.bounds[0].top - scene.bounds[0].bottom, scene.bounds[1].top - scene.bounds[1].bottom,
+                         scene.bounds[2].top - scene.bounds[2].bottom);
+            scene.logged = true;
+        }
+    } catch (const dkr::mods::Error&) {
+        // A bad optional transform must leave the entire original stage in place.
+        scene.armed = false;
+    }
+#else
+    (void)rdram;
+    (void)ctx;
+    (void)event;
+#endif
+}
+
 extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ctx, unsigned event,
                                          const std::uint32_t* fields) {
     using namespace dkr::runtime;
@@ -719,7 +819,29 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
             throw dkr::mods::Error("Invalid character-menu hook ABI.");
         dkr::mods::CharacterMenuFields addresses;
         std::copy_n(fields, addresses.size(), addresses.begin());
-        dkr::mods::CharacterMenuMemory guest({rdram, legacy::guest_memory_size()}, addresses);
+        // The stage keeps these between events and only reads its own object and display-list fields.
+        const auto retail = addresses;
+        // A 5 to 8 racer online world keeps this menu's player arrays eight wide
+        // in its own block (tests/replay_probe/probe_select.cpp), above retail
+        // RAM. Everything else stays where the retail menu has it.
+        const unsigned wide = legacy::private_world ? dkr_eight_select_players(rdram) : 0U;
+        const std::size_t guest_bytes =
+            wide ? DKR_EIGHT_BLOCK - 0x80000000U + DKR_EIGHT_BYTES : legacy::guest_memory_size();
+        if (wide) {
+            using Field = dkr::mods::CharacterMenuField;
+            const auto at = [&](Field field, std::uint32_t offset) {
+                addresses[static_cast<unsigned>(field)] = DKR_EIGHT_BLOCK + offset;
+            };
+            at(Field::Active, DKR_EIGHT_SELECT_ACTIVE);
+            at(Field::Status, DKR_EIGHT_SELECT_STATUS);
+            at(Field::NativeIndices, DKR_EIGHT_SELECT_CHARS);
+            at(Field::Buttons, DKR_EIGHT_SELECT_BUTTONS);
+            at(Field::StickX, DKR_EIGHT_SELECT_STICK_X);
+            at(Field::StickY, DKR_EIGHT_SELECT_STICK_Y);
+            at(Field::SoundHandles, DKR_EIGHT_SELECT_SOUNDS);
+        }
+        const unsigned choosing = wide ? wide : 4U;
+        dkr::mods::CharacterMenuMemory guest({rdram, guest_bytes}, addresses, choosing);
         const auto p = legacy::guest_payload();
         if (!p)
             throw dkr::mods::Error("Character menu has no selected ROM revision.");
@@ -739,8 +861,15 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
                 state->selector->reset();
                 state->selector->set_unlocks(drum->r2 != 0, tt->r2 != 0);
             }
-            state->stage.initialize({rdram, legacy::guest_memory_size()}, addresses, *ctx, stage,
+            state->stage.initialize({rdram, legacy::guest_memory_size()}, retail, *ctx, stage,
                                     state->selector->entries());
+            if (state->selector->entries().size() == 3 && local_character_stage()) {
+                try {
+                    state->stage.measure_wide({rdram, legacy::guest_memory_size()}, state->stage_scene);
+                } catch (const dkr::mods::Error&) {
+                    state->stage_scene = {};
+                }
+            }
             state->menu_active = true;
             const auto active = legacy::session.load();
             std::vector<std::uint32_t> samples;
@@ -762,25 +891,32 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
                 p->menu_texture_draw, p->menu_font,         p->menu_colour,       p->menu_background,
                 p->menu_text,         p->menu_render_reset, p->menu_text_width,   p->menu_view_matrix,
                 p->menu_projection};
-            state->stage.label_anchors({rdram, legacy::guest_memory_size()}, view);
-            state->hints.draw_hint({rdram, legacy::guest_memory_size()}, addresses, *ctx, draw,
-                                   state->selector->entries(), view);
+            const auto frame = std::exchange(state->stage_scene.labels, std::nullopt);
+            if (frame) {
+                std::copy(frame->label_anchors.begin(), frame->label_anchors.end(), view.label_anchors.begin());
+            } else {
+                state->stage.label_anchors({rdram, legacy::guest_memory_size()}, view);
+            }
+            state->hints.draw_hint({rdram, legacy::guest_memory_size()}, retail, *ctx, draw, state->selector->entries(),
+                                   view, frame ? &*frame : nullptr);
         } else if (event == 6) {
             dkr::mods::CharacterMenuView view;
             {
                 std::lock_guard lock(state->mutex);
                 view = state->selector->view(guest);
             }
-            return state->stage.update({rdram, legacy::guest_memory_size()}, addresses, *ctx, stage, view);
+            return state->stage.update({rdram, guest_bytes}, addresses, *ctx, stage, view);
         } else if (event == 7) {
             // Checked call site keeps the physical cursor index in s0.
             const auto player = static_cast<unsigned>(ctx->r16);
-            if (player >= 4)
+            if (player >= choosing)
                 throw dkr::mods::Error("Native stage cursor is invalid.");
             std::lock_guard lock(state->mutex);
             if (state->selector->custom(player))
                 ctx->r2 = static_cast<gpr>(-1);
         } else if (event == 3) {
+            state->stage.restore_wide({rdram, legacy::guest_memory_size()}, state->stage_scene);
+            state->stage_scene = {};
             state->menu_active = false;
             state->stage.release({rdram, legacy::guest_memory_size()}, *ctx, stage);
         } else if (event == 8) {
@@ -788,7 +924,7 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
                 return 0;
             const auto handle = static_cast<std::uint32_t>(ctx->r5);
             const auto handles = guest.address(dkr::mods::CharacterMenuField::SoundHandles);
-            if (handle < handles || handle >= handles + 16 || (handle - handles) % 4)
+            if (handle < handles || handle >= handles + 4 * choosing || (handle - handles) % 4)
                 return 0;
             const unsigned player = (handle - handles) / 4;
             std::optional<std::size_t> selected;
@@ -851,8 +987,8 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
             const bool duplicates = (static_cast<std::uint32_t>(cheats->r2) & (1U << 22)) != 0;
             std::vector<unsigned> sounds;
             auto previous = *state->selector;
-            std::array<unsigned, 4> previous_indices{};
-            for (unsigned i = 0; i < 4; ++i)
+            std::array<unsigned, dkr::mods::CharacterMenuPlayers> previous_indices{};
+            for (unsigned i = 0; i < choosing; ++i)
                 previous_indices[i] = guest.get(dkr::mods::CharacterMenuField::NativeIndices, i, 1);
             const auto previous_music = guest.get(dkr::mods::CharacterMenuField::CurrentMusic);
             {
@@ -873,12 +1009,21 @@ extern "C" int dkr_legacy_character_menu(std::uint8_t* rdram, recomp_context* ct
                                                         state->selector->entries(), state->selector->view(guest))) {
                 std::lock_guard lock(state->mutex);
                 *state->selector = std::move(previous);
-                for (unsigned i = 0; i < 4; ++i)
+                for (unsigned i = 0; i < choosing; ++i)
                     guest.set(dkr::mods::CharacterMenuField::NativeIndices, previous_indices[i], i, 1);
                 guest.set(dkr::mods::CharacterMenuField::CurrentMusic, previous_music);
                 sounds = {0x15C};
                 std::fprintf(stderr,
                              "[legacy][stage] Browsing retained the prior roster: native model budget unavailable\n");
+            }
+            // Who is on which character: two characters may share a retail base,
+            // so the confirmation check needs the logical one.
+            for (unsigned i = 0; wide && i < wide; ++i) {
+                const auto custom = state->selector->custom(i);
+                guest.write(DKR_EIGHT_BLOCK + DKR_EIGHT_SELECT_IDENTITY + 2 * i,
+                            custom ? 0x100U + static_cast<unsigned>(*custom)
+                                   : guest.get(dkr::mods::CharacterMenuField::NativeIndices, i, 1),
+                            2);
             }
             for (auto id : sounds) {
                 if (!p->menu_sound_play)
@@ -1132,6 +1277,62 @@ extern "C" unsigned dkr_legacy_character_race_sound(std::uint8_t* rdram, recomp_
         legacy::fail(e.what());
     }
 }
+// Normal US v77 or v80 CPU only. The registry supplies hud_element_render from the
+// same payload. No mod can supply a draw address or request a roster lookup.
+extern "C" void dkr_offline_top_four(std::uint8_t* ram, recomp_context* ctx, std::uint32_t viewer,
+                                     const dkr_top_four_symbols* symbols, dkr_race_hud_draw draw) {
+    using namespace dkr::runtime;
+    static const bool enabled = [] {
+        const char* value = std::getenv("DKR_OFFLINE_TOP_FOUR");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled || !ram || !ctx || !symbols || !draw)
+        return;
+    const auto offline = [] {
+        return !legacy::private_world && !legacy::frozen_online_resources() && !time_trial::active() &&
+               dkr::session_content::running_active.load() && !dkr::session_content::running_online.load() &&
+               dkr::session_content::running_enabled.load() && !netplay::session().active();
+    };
+    if (!offline())
+        return;
+    const auto launch = legacy::prepared_launch();
+    const auto* payload = active_payload();
+    const auto session = legacy::session.load();
+    const auto owner = legacy::characters.load();
+    // begin_prepared deliberately leaves launch empty for a completely stock race.
+    const bool stock = !launch && !session && !owner;
+    if (!payload || (!stock && (!launch || !launch->content_enabled || launch->session != session)))
+        return;
+    const bool us80 = payload->revision == rom::Revision::UsV80;
+    if ((!us80 && payload->revision != rom::Revision::UsV77) || symbols->revision != (us80 ? 80U : 77U))
+        return;
+    // A selected Top Four code owns its own layout. Never paint over it.
+    if (launch && launch->code && std::ranges::any_of(launch->code->ordered, [](const auto& package) {
+            return !package || package->systems.contains("top-four-portraits");
+        }))
+        return;
+
+    // Retain the session for the whole draw, including suspended texture loads.
+    const auto current = [&] {
+        return offline() && legacy::characters.load() == owner && legacy::session.load() == session &&
+               legacy::prepared_launch() == launch && active_payload() == payload;
+    };
+    try {
+        std::optional<dkr::mods::top_four::Participants> participants;
+        if (owner)
+            participants.emplace(
+                dkr::mods::top_four::Participants{owner->mutex, owner->roster, owner->selector, owner->presentation});
+        const auto& lists = display_list_symbols::for_revision(us80);
+        dkr::mods::top_four::draw({ram, legacy::guest_memory_size()}, *ctx, viewer, *symbols,
+                                  {lists.current_commands, lists.lists}, participants ? &*participants : nullptr,
+                                  current, draw);
+    } catch (const ultramodern::thread_terminated&) {
+        throw;
+    } catch (const std::exception& e) {
+        legacy::fail(e.what());
+    }
+}
+
 extern "C" void dkr_legacy_character_hud_bind(std::uint8_t* rdram, recomp_context* ctx, std::uint32_t hud,
                                               std::uint32_t racer) {
     using namespace dkr::runtime;
@@ -1251,10 +1452,11 @@ extern "C" int dkr_legacy_track_menu(std::uint8_t* rdram, recomp_context* ctx, u
             if (!calls)
                 throw dkr::mods::Error("Custom vehicles have no admitted native menu callbacks.");
             const auto result =
-                cars->menu({rdram, legacy::guest_memory_size()}, *ctx, event, *calls, [&](unsigned player) {
+                cars->menu({rdram, legacy::vehicle_menu_memory_size(rdram)}, *ctx, event, *calls, [&](unsigned player) {
                     if (const auto state = legacy::characters.load()) {
                         std::lock_guard lock(state->mutex);
-                        if (const auto entry = state->roster.entry(player))
+                        // The menus' own scenes seat four; players 5 to 8 keep what they confirmed.
+                        if (const auto entry = player < 4 ? state->roster.entry(player) : state->roster.human(player))
                             return entry->headers[0];
                     }
                     dkr::mods::CharacterMenuFields addresses;
@@ -1720,7 +1922,7 @@ int ModWorld::dispatch(const char* operation, std::uint8_t* ram, recomp_context*
             const auto callbacks = owned_vehicle_draw_callbacks;
             if (!state_->private_owner || !state_->vehicles || !callbacks.frame || !callbacks.text_width)
                 throw mods::Error("Owned vehicle menu has no private drawing binding.");
-            state_->vehicles->draw({ram, guest_memory_size()}, *ctx, state_->calls, callbacks.frame,
+            state_->vehicles->draw({ram, vehicle_menu_memory_size(ram)}, *ctx, state_->calls, callbacks.frame,
                                    callbacks.text_width);
             result = 1;
             static std::atomic<unsigned> reports{0};

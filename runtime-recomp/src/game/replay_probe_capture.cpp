@@ -104,7 +104,8 @@ int private_map() {
         const long parsed = std::strtol(value, &end, 10);
         if (*end)
             return -1;
-        for (int allowed : {3, 4, 5, 7, 8, 10, 14, 26, 30, 40, 53})
+        // Boulder Canyon exercises log meshes and fir billboards in one offline fixture.
+        for (int allowed : {3, 4, 5, 7, 8, 10, 14, 19, 26, 30, 40, 53})
             if (parsed == allowed)
                 return allowed;
         return -1;
@@ -151,7 +152,8 @@ bool dkr_experimental_bootstrap_active() {
 }
 bool dkr_experimental_bootstrap_arm_memory(std::uint8_t players, bool host, std::uint64_t match_id,
                                            std::uint64_t save_hash, std::string& error) {
-    if (requested_memory || !requested_output.empty() || players < 2 || players > 4 || !match_id || !save_hash) {
+    if (requested_memory || !requested_output.empty() || players < 2 ||
+        players > dkr::runtime::netplay::kSupportedOnlinePlayers || !match_id || !save_hash) {
         error = "The local owned bootstrap cannot be armed in this state.";
         return false;
     }
@@ -241,6 +243,17 @@ bool dkr_private_replay_boot(std::uint8_t* rdram, recomp_context* context) {
         MEM_B(p, address(a::current().CharacterIdSlots)) = characters[p];
     invoke(payload->charselect_assign_ai, players);
     invoke(payload->init_racer_headers);
+#if defined(DKR_REPLAY_QUALIFICATION)
+    // The shortcut bypasses Track Select. Use the retail vehicle on the
+    // offline flight and hovercraft courses, preserving car replay fixtures.
+    if (!requested_memory && requested_output.empty() && payload->set_level_default_vehicle &&
+        (map == 7 || map == 4 || map == 8 || map == 19)) {
+        const int vehicle = map == 7 ? 2 : 1;
+        for (int p = 0; p < players; ++p)
+            MEM_B(p, address(a::current().PlayerSelectVehicle)) = vehicle;
+        invoke(payload->set_level_default_vehicle, vehicle);
+    }
+#endif
     MEM_W(0, address(capture.game_players)) = players - 1;
     context->r2 = (1U << 9U) | map;
     std::fprintf(stderr, "[replay-probe][private] booting retail map=%d players=%d\n", map, players);

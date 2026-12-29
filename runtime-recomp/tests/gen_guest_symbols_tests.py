@@ -20,6 +20,9 @@ SPEC.loader.exec_module(gen_guest_symbols)
 GOLDEN = {
     "behaviour_site_symbols.hpp": "0e201b44",
     "revision_symbols.hpp": "48a4d348",
+    "eight_humans_symbols.hpp": "74db36b7",
+    "jointventure_symbols.hpp": "30b0cd1b",
+    "final_lap_symbols.hpp": "b9a44be6",
     "enhancements_symbols.hpp": "99c824ec",
     "hud_layout_code_symbols.hpp": "9edfa0b2",
     "hud_layout_symbols.hpp": "fa371568",
@@ -28,6 +31,7 @@ GOLDEN = {
     "display_list_symbols.hpp": "833f48e9",
     "memory_symbols.hpp": "e4995134",
     "camera_symbols.hpp": "1e0b6071",
+    "character_stage_symbols.hpp": "54e24d5e",
     "capture_symbols.hpp": "b465bddf",
     "credits_sky_symbols.hpp": "bddb1255",
     "detail_symbols.hpp": "3bf05f6b",

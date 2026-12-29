@@ -90,7 +90,8 @@ void DrawGraphicsPage(float available_width, bool live) {
     }
     const bool owned_camera_settings_deferred = dkr::runtime::netplay::experimental::owned_runtime_active();
     int profile = static_cast<int>(enh::presentation_profile());
-    int window = static_cast<int>(config.wm_option);
+    int window =
+        dkr::delivery::window_choice(config.wm_option == WindowMode::Fullscreen, dkr::delivery::borderless.load());
     int resolution = static_cast<int>(config.res_option);
     int aspect = static_cast<int>(config.ar_option);
     int aa = static_cast<int>(config.msaa_option);
@@ -130,9 +131,8 @@ void DrawGraphicsPage(float available_width, bool live) {
         const int custom = static_cast<int>(preset_choices.size());
         preset_choices.push_back({"Custom", {}, true});
         const auto applied =
-            enh::modern_presentation_enabled() &&
-                    dkr::display::legacy_matches(int(config.res_option), int(config.ar_option), config.ds_option)
-                ? graphics_presets::matching_preset(config, enh::anisotropy_level(), low_load)
+            enh::modern_presentation_enabled()
+                ? graphics_presets::matching_preset(config, dkr::display::preference, enh::anisotropy_level(), low_load)
                 : std::nullopt;
         const int applied_index = applied ? static_cast<int>(*applied) : custom;
         // Follow the saved settings, but keep a pending pick until it is applied.
@@ -156,9 +156,9 @@ void DrawGraphicsPage(float available_width, bool live) {
                 ApplyProfileGraphics(config, enh::PresentationProfile::Modern);
             }
             const auto chosen = static_cast<graphics_presets::Preset>(preset);
-            graphics_presets::apply_preset(config, chosen);
-            dkr::display::loaded = false;
-            dkr::display::migrate(int(config.res_option), int(config.ar_option), config.ds_option);
+            graphics_presets::apply_preset(config, dkr::display::preference, chosen);
+            dkr::display::loaded = true;
+            dkr::display::publish();
             enh::set_anisotropy_level(graphics_presets::preset_anisotropy(chosen));
             RememberModernGraphics(config);
             profile = static_cast<int>(enh::PresentationProfile::Modern);
@@ -259,9 +259,42 @@ void DrawGraphicsPage(float available_width, bool live) {
         modern = enh::modern_options_visible(enh::presentation_profile());
 
         fields.Begin();
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__))
+        const bool locked = live && (owned_camera_settings_deferred || dkr::runtime::time_trial::active());
+        if (SettingsDropdown("window-mode", "Window mode", &window,
+                             {"Windowed", "Fullscreen Borderless", "Windowed Borderless"}, fields.column, locked,
+                             locked ? "Change window mode after this session."
+                                    : "Drag the top grip or resize from the edges in Windowed Borderless.")) {
+            const auto next = window == 1 ? WindowMode::Fullscreen : WindowMode::Windowed;
+            if (live || g_display_preview.start(static_cast<SDL_Window*>(dkr::runtime::platform::sdl_window()),
+                                                config.wm_option, next)) {
+                config.wm_option = next;
+                if (window != 1)
+                    dkr::delivery::borderless.store(window == 2);
+                changed = true;
+            } else {
+                state.status = "Unable to switch window mode. The previous mode was kept.";
+            }
+        }
+        if (dkr::delivery::unsupported.load())
+            SettingsHelp("Window dragging is unavailable here. Using normal borders.", fields.column);
+        fields.End();
+        fields.Begin();
+        int sync = static_cast<int>(dkr::delivery::selected.load());
+        if (SettingsDropdown("display-sync", "V-Sync", &sync, {"Auto", "On", "Off"}, fields.column, false,
+                             "Auto uses synchronised output. Off allows tearing where supported. Applies next game.")) {
+            dkr::delivery::selected.store(static_cast<dkr::delivery::Sync>(sync));
+            changed = true;
+        }
+        if (live && dkr::delivery::effective.load() >= 0)
+            SettingsHelp(dkr::delivery::effective.load() ? "Current renderer sync: On"
+                                                         : "Current renderer sync: Off requested",
+                         fields.column);
+#else
         changed |= SettingsDropdown("window-mode", "Window mode", &window, {"Windowed", "Fullscreen"}, fields.column,
                                     false, "");
-        config.wm_option = static_cast<WindowMode>(window);
+        config.wm_option = window == 1 ? WindowMode::Fullscreen : WindowMode::Windowed;
+#endif
         fields.End();
 
         if (modern) {
@@ -279,6 +312,42 @@ void DrawGraphicsPage(float available_width, bool live) {
             }
             fields.End();
         }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+        if (modern && !accurate_only) {
+            using namespace dkr::display;
+            auto stereo = preference.stereo;
+            int stereo_mode = int(stereo.mode);
+            fields.Begin();
+            bool edited = SettingsDropdown(
+                "display-stereo", "Stereoscopic 3D", &stereo_mode, {"Off", "Side by side", "Red/cyan"}, fields.column,
+                false, "Two views for local single-player driving. Uses hardware graphics at the game frame rate.");
+            fields.End();
+            stereo.mode = StereoMode(stereo_mode);
+            if (stereo.mode != StereoMode::Off) {
+                fields.Begin();
+                edited |= SettingsRange(
+                    "##eye-distance", "Eye separation", &stereo.separation, 0, 12, fields.column,
+                    [](int n) { return SettingsRangeValue{std::to_string(n), "units"}; },
+                    "Lower values reduce the depth effect. Zero aligns the two eyes.");
+                fields.End();
+                fields.Begin();
+                edited |= SettingsRange(
+                    "##eye-focus", "Convergence", &stereo.convergence, 128, 2048, fields.column,
+                    [](int n) { return SettingsRangeValue{std::to_string(n), "units"}; },
+                    "Objects at this distance appear on the screen plane.");
+                SettingsHelp(stereo.mode == StereoMode::SideBySide
+                                 ? "Use half-width side-by-side mode on your display. Left eye first."
+                                 : "Wear red/cyan glasses with red over the left eye.",
+                             fields.column);
+                fields.End();
+            }
+            if (edited) {
+                preference.stereo = bounded(stereo);
+                publish();
+                changed = true;
+            }
+        }
+#endif
         if (enh::modern_presentation_enabled()) {
             int refresh_mode = g_modern_refresh_mode == RefreshRate::Manual ? 1 : 0;
             fields.Begin();
@@ -537,7 +606,7 @@ void DrawGraphicsPage(float available_width, bool live) {
                 namespace hud = dkr::runtime::hud;
                 int hud_layout = hud::basic_mode(hud::mode()) == hud::LayoutMode::FitToViewport ? 1 : 0;
                 if (SettingsDropdown("hud-layout", "HUD layout", &hud_layout, {"4:3", "Fit to window"}, inner, false,
-                                     "Choose the HUD area for 1-2 players.")) {
+                                     "Choose the HUD area for one or two players and personal online views.")) {
                     state.hud_save_failed = !hud::apply_basic_mode(hud_layout == 1 ? hud::LayoutMode::FitToViewport
                                                                                    : hud::LayoutMode::Original);
                 }
@@ -626,6 +695,10 @@ void DrawGraphicsPage(float available_width, bool live) {
                 check("##minigame-scenery", "Keep minigame and battle scenery rendered",
                       enh::keep_minigame_scenery_requested(), enh::set_keep_minigame_scenery_enabled,
                       "Keep visible minigame scenery from disappearing.");
+                check("##split-full-detail", "Full detail in split screen", enh::split_screen_full_detail_requested(),
+                      enh::set_split_screen_full_detail_enabled,
+                      "Local 2 to 4 player split screen: maximum vehicle detail, all scenery kept and the sky in every "
+                      "view, like one player. Offline only; weather stays off. Uses more graphics power.");
                 check("##ultrawide", "Reduce wide-screen scenery pop-in", enh::extended_culling_requested(),
                       enh::set_extended_culling_enabled, "Keeps scenery visible near wide-screen edges.");
                 if (enh::extended_culling_requested()) {

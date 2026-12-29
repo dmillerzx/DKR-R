@@ -45,11 +45,16 @@ namespace dkr::runtime::netplay {
 // An older peer must never interpret these tokens/checkpoints as its roster.
 // v50 checks the replay engine and prepared resources before lobby admission,
 // and carries named startup contract components instead of an opaque digest.
-inline constexpr std::uint32_t kProtocolVersion = 52U;
+// v53 carries up to eight racers: the lobby roster, owner-input receipts, launch
+// progress and party control rows are eight wide. Older peers cannot parse them.
+inline constexpr std::uint32_t kProtocolVersion = 53U;
 inline constexpr std::uint8_t kMaximumInputDelayFrames = 9U;
-inline constexpr std::size_t kMaximumPlayers = 4U;
-// Regular races/minigames support 2-4 peers. Adventure remains two-player.
-inline constexpr std::size_t kSupportedOnlinePlayers = 4U;
+inline constexpr std::size_t kMaximumPlayers = 8U;
+// Races support 2-8 peers under Experimental rollback, and so does JOINTVENTURE
+// Adventure (jointventure_policy.hpp); other engines keep its retail two, and
+// every other mode stops at the four retail controllers.
+inline constexpr std::size_t kSupportedOnlinePlayers = 8U;
+inline constexpr std::size_t kRetailControllerPlayers = 4U;
 inline constexpr std::size_t kMaximumLobbyNameBytes = 48U;
 inline constexpr std::size_t kMaximumPlayerNameBytes = 24U;
 inline constexpr std::size_t kMaximumChatBytes = 256U;
@@ -88,6 +93,10 @@ enum class SynchronizationMode : std::uint8_t { Rollback = 0, Lockstep = 1, Expe
 constexpr bool valid_synchronization_mode(SynchronizationMode mode) {
     return mode == SynchronizationMode::Rollback || mode == SynchronizationMode::Lockstep ||
            mode == SynchronizationMode::ExperimentalRollback;
+}
+// Only the owned engine has guest state for racers 5 to 8 (probe_eight.cpp).
+constexpr std::size_t supported_players(SynchronizationMode mode) {
+    return mode == SynchronizationMode::ExperimentalRollback ? kSupportedOnlinePlayers : kRetailControllerPlayers;
 }
 constexpr bool synchronization_has_prediction_window(SynchronizationMode mode) {
     return mode == SynchronizationMode::Rollback || mode == SynchronizationMode::ExperimentalRollback;
@@ -138,6 +147,16 @@ struct Rules {
     bool relay_only = false;
     bool record_replay = true;
     bool development = false;
+    // "Full detail" (docs/notes/2026-12-16-online-8-players-study.md, section 1):
+    // every peer's owned engine runs the canonical single-player detail hooks
+    // instead of retail's multiplayer reductions. Create-time only, Experimental
+    // Rollback only. Off keeps every wire byte and hash of earlier builds.
+    bool full_detail = false;
+    // "Adventure" (JOINTVENTURE for 2 to 8 racers, jointventure_policy.hpp): the
+    // group plays the Adventure; every peer adds magic code 24 to the session's
+    // codes, so nobody needs to know the code. Create-time only, Experimental
+    // Rollback only. Off keeps every wire byte and hash of earlier builds.
+    bool adventure = false;
 
     bool operator==(const Rules&) const = default;
 };
@@ -181,6 +200,11 @@ struct LaunchDescriptor {
     HostControlPolicy host_control = HostControlPolicy::GuidedUntilCharacterSelect;
 
     bool development = false;
+    bool full_detail = false;
+    bool adventure = false;
+
+    // One-based official Game Select port agreed at launch. Zero uses normal controls.
+    std::uint8_t game_select_owner = 0;
 
     constexpr bool occupied(std::size_t slot) const {
         return slot < kMaximumPlayers && (occupied_mask & static_cast<std::uint8_t>(1U << slot)) != 0U;
@@ -188,6 +212,22 @@ struct LaunchDescriptor {
 
     bool operator==(const LaunchDescriptor&) const = default;
 };
+
+// The start descriptor's policy byte: bit 0 development, bit 1 full detail,
+// bit 2 Adventure, bits 3 to 6 Game Select owner, bit 7 reserved.
+inline constexpr std::uint8_t kLaunchPolicyDevelopment = 1U;
+inline constexpr std::uint8_t kLaunchPolicyFullDetail = 2U;
+inline constexpr std::uint8_t kLaunchPolicyAdventure = 4U;
+inline constexpr unsigned kGameSelectShift = 3U;
+inline constexpr std::uint8_t kGameSelectMask = 0x78U;
+inline constexpr std::uint8_t kLaunchPolicyMask =
+    kLaunchPolicyDevelopment | kLaunchPolicyFullDetail | kLaunchPolicyAdventure | kGameSelectMask;
+constexpr std::uint8_t launch_policy_byte(const LaunchDescriptor& descriptor) {
+    return static_cast<std::uint8_t>((descriptor.development ? kLaunchPolicyDevelopment : 0U) |
+                                     (descriptor.full_detail ? kLaunchPolicyFullDetail : 0U) |
+                                     (descriptor.adventure ? kLaunchPolicyAdventure : 0U) |
+                                     (descriptor.game_select_owner << kGameSelectShift));
+}
 
 bool valid_launch_descriptor(const LaunchDescriptor& descriptor);
 std::uint64_t launch_descriptor_hash(const LaunchDescriptor& descriptor);
@@ -202,9 +242,8 @@ std::uint64_t manifest_hash(const CompatibilityManifest& manifest);
 // The same hash without the architecture, which peers on different
 // architectures share when the rest of their manifests agree.
 std::uint64_t manifest_class_hash(const CompatibilityManifest& manifest);
-// What a host puts in the launch descriptor: the shared hash only when the
-// lobby actually spans architectures, so a single-architecture lobby launches
-// with the hash earlier builds expect.
+// A mixed lobby or one admitting spectators during play uses the shared
+// cross-play form. Closed single-architecture games retain the original form.
 std::uint64_t launch_compatibility_hash(const CompatibilityManifest& host, bool spans_architectures);
 // A racer accepts either form computed over its own manifest.
 bool launch_hash_accepted(std::uint64_t hash, const CompatibilityManifest& own);

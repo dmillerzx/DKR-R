@@ -97,6 +97,7 @@ struct PartyLink {
          ready_value = false;
     bool launch_sent = false, stop_requested = false;
     MemberId local = 0, authority = 0;
+    MemberId official_menu_racer = 0; // Set under the party mutex by the coordinator before launch.
     std::uint64_t room_id = 0, launch_serial = 0;
     Party party;
     std::map<MemberId, bool> ready;
@@ -114,7 +115,7 @@ struct PartyLink {
     WatchCamera camera = WatchCamera::Follow;
     unsigned target = 0;
     std::string status;
-    unsigned maximum_racers = 4;
+    unsigned maximum_racers = RacingPorts;
     bool allow_spectators = true;
     std::vector<std::pair<unsigned, MemberId>> swap_requests;
     std::optional<std::pair<unsigned, MemberId>> requested_swap, approved_swap;

@@ -866,7 +866,11 @@ void DrawTimeTrialHud(bool video = false) {
                 state.started ? (video ? LeaderboardTime(state.clock) : RunClock(state.clock)) : std::string("Ready");
             ImGui::TextUnformatted(elapsed.c_str());
             if (detail != 2 && state.adventure != trial::Adventure::None) {
-                const auto splits = trial::adventure_splits();
+                static thread_local std::vector<trial::AdventureSplit> splits;
+                static thread_local std::vector<std::string_view> upcoming;
+                static thread_local auto route = trial::Adventure::None;
+                if (trial::update_adventure_splits(splits))
+                    route = trial::Adventure::None;
                 if (!splits.empty())
                     ImGui::Separator();
                 if (video) {
@@ -875,7 +879,10 @@ void DrawTimeTrialHud(bool video = false) {
                         ImGui::Text("%.*s  %s", static_cast<int>(split.label.size()), split.label.data(), time.c_str());
                     }
                 } else {
-                    const auto upcoming = trial::AdventureSplits::upcoming(state.adventure, splits);
+                    if (route != state.adventure && RunPreference(RunOption::Upcoming)) {
+                        upcoming = trial::AdventureSplits::upcoming(state.adventure, splits);
+                        route = state.adventure;
+                    }
                     const auto capacity = static_cast<std::size_t>(std::clamp(
                         (viewport->WorkSize.y * .40F - 74.F) / ImGui::GetTextLineHeightWithSpacing(), 3.F, 30.F));
                     const auto reserve = std::min({upcoming.size(), capacity - std::min(splits.size(), std::size_t{2}),
@@ -1045,17 +1052,13 @@ void DrawReplayInputViewer(const trial::Progress& state, bool video = false) {
     const auto* view = ImGui::GetMainViewport();
     ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse;
     if (video) {
-        if (state.adventure != trial::Adventure::None) {
-            // Full Game splits own the upper-left of the picture. Anchor the
-            // controls in the opposite corner with a bounded footprint.
-            ImGui::SetNextWindowPos(
-                {view->WorkPos.x + view->WorkSize.x - 16.F, view->WorkPos.y + view->WorkSize.y - 16.F},
-                ImGuiCond_Always, {1.F, 1.F});
-            ImGui::SetNextWindowSizeConstraints({0.F, 0.F}, {view->WorkSize.x * .47F, view->WorkSize.y * .43F});
-        } else {
-            ImGui::SetNextWindowPos({view->WorkPos.x + 16.F, view->WorkPos.y + view->WorkSize.y * .43F},
-                                    ImGuiCond_Always);
-        }
+        // Full Game movies need the space below the turn arrows and splits,
+        // above the item HUD. The minimap and watermark use the lower right.
+        const bool full_game = state.adventure != trial::Adventure::None;
+        float top = view->WorkPos.y + view->WorkSize.y * (full_game ? .51F : .43F);
+        if (full_game && g_split_bounds)
+            top = std::max(top, g_split_bounds->w + 12.F);
+        ImGui::SetNextWindowPos({view->WorkPos.x + 16.F, top}, ImGuiCond_Always);
         flags |= ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings;
     } else {
         const auto corner = RunPreference(RunOption::InputPosition);

@@ -16,11 +16,22 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="1.0.22" date="2026-12-23" type="stable">
-      <description>
-        <p>Integrates upstream DKR-R v1.0.22 Classic changes while preserving Android ARM64 handheld patches, Adreno 650/8xx guards, and verified 60 FPS Retroid Pocket 5 presentation.</p>
-      </description>
+    <release version="1.0.27" date="2026-12-28" type="stable">
+      <description><p>Restore the previous Linux Vulkan path and improve texture replacement for animated sprites and water.</p></description>
     </release>
+    <release version="1.0.26" date="2026-12-28" type="stable">
+      <description><p>Improve race input prediction, shader preparation and replay playback. Add voice ducking, V-Sync settings and borderless window controls.</p></description>
+    </release>
+    <release version="1.0.25" date="2026-12-26" type="stable">
+      <description><p>Guard renderer uploads and prevent unfinished frames accumulating.</p></description>
+    </release>
+    <release version="1.0.24" date="2026-12-25" type="stable">
+      <description><p>Match the Memory Pak at startup in official online lobbies and show join progress.</p></description>
+    </release>
+    <release version="1.0.23" date="2026-12-24" type="stable">
+      <description><p>Review the public kart pack before joining and carry Ready through session setup.</p></description>
+    </release>
+    <release version="1.0.22" date="2026-12-20" type="stable"/>
     <release version="1.0.21" date="2026-12-19" type="stable">
       <description>
         <p>Fix an official lobby disconnect after the countdown when racers use different multiplayer music settings.</p>

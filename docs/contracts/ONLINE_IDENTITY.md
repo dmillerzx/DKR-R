@@ -3,11 +3,17 @@
 ## Releasing a compatible update
 
 Change `VERSION` for a new package. Keep the root `NETWORK_COMPATIBILITY`
-at `1.0.20` while releases can play together. CMake reads this one-line
+at `1.0.22` while releases can play together. CMake reads this one-line
 `major.minor.patch` value for public room listings, invitations and the
 release component of the peer fingerprint. Package labels and build numbers
 remain independent. Neither a package version nor a CMake cache override
 changes the network release.
+
+The pin moved from `1.0.20` to `1.0.22` with online races for up to eight racers.
+Protocol 53 and the `eight-racers-v2` contracts below refuse v1.0.21 and earlier,
+so the two sides now show each other's rooms as needing a different network
+build. Don't release from this tree until the directory, official coordinators
+and web launcher have moved to `1.0.22`.
 
 For an incompatible release, coordinate the new pin with the directory,
 official coordinators and web launcher. Drain the previous official grids
@@ -22,17 +28,29 @@ protocol, game, mod, patch or owned-engine checks.
 Before two players' engines run a rollback match, they compare the owned
 rollback contract of the ROM revision they share. If the contracts differ,
 the lobby refuses the peer. The contracts were changed on purpose after
-v1.0.15, so a build from this tree refuses v1.0.15 and earlier peers.
+v1.0.19, so a build from this tree refuses v1.0.19 and earlier peers, and v1.0.20
+builds made before the change.
 
 The official-lobby protocol has a separate version check
 (`OfficialRollbackVersion` in `legacy_identity.hpp`). It covers agreement
-on neutral input for a departed racer. It leaves the shared US simulation
+on neutral input for a departed racer. Version 3 carries the official Game
+Select successor at the agreed disconnect frame, the active seats and owner
+on each release, and the owner and vacant ports with each spectator frame. Character Select and Game Select wait
+for confirmed inputs. With one driver left the session closes. Ordinary
+parties keep owner zero and their existing packet format. This leaves the shared US simulation
 identities below in place for ordinary player-hosted sessions.
 
 | Revision | Define | Contract |
 |---|---|---|
-| US v1.0 (v77) | `DKR_OWNED_BUILD_ID_V77` | `5e4546d1209d785da50787207228884e02a47a6a8aad06838c3df1243dd321d4` |
-| US v1.1 (v80) | `DKR_OWNED_BUILD_ID_V80` | `a52b30e2761b60e7526296858cf858478244b1d6308b63174c9e5310f1d9d57b` |
+| US v1.0 (v77) | `DKR_OWNED_BUILD_ID_V77` | `826e882f2f2f7551673016269dc2e5a290e37db1845522c81564be4f23f41849` |
+| US v1.1 (v80) | `DKR_OWNED_BUILD_ID_V80` | `2a501f3d67aa0460c131c5b102f678d96cd8489d6f055c80b379b70aa939ef50` |
+
+Both owners approved first-racer control of Game Select for the three official
+rooms. The launch policy includes the first remaining racer's one-based port.
+Only Game Select uses this port. Character selection and track winner rules
+remain independent. The previous v77 and v80 contracts were
+509d1dc18c69e4308d3b576fd8346fe45b6190c15a44e211962bfd0da9c964fc and
+3228c2c71043b7091c1f32d65040b3d5117fcc529f2b3c5c63730f1a2e16e8dc.
 
 ## Where they live
 
@@ -49,9 +67,80 @@ in the same header.
 The rollback test frontend (`DKR-R-RollbackTest`, not shipped) negotiates
 `sha256("v77:<v77>|v80:<v80>")` of the same two values.
 
+## Finishing Adventure races
+
+An ordinary race with eight human drivers waits for the last driver before
+awarding progress and returning to the hub. Smaller groups, challenges and
+boss races keep their previous rules. This supersedes the private first-win
+Adventure test build on both ROM revisions.
+
 ## Provenance
 
-The contracts are `sha256("<v1.0.15 contract>|checkpoints-127-v1")` for each
+For each revision the current contract is
+`sha256("<previous contract>|official-game-select-first-racer-v1")`.
+Use the lowercase hexadecimal string from the previous build. Bits 3 through
+6 in the launch policy encode the one-based port. Zero preserves ordinary
+controls in player-hosted games. The same policy byte is included in the
+launch hash for racers, spectators and rollback.
+
+The preceding contracts were `sha256("<previous contract>|jointventure-eight-finish-all-v2")` for each
+revision. `jointventure-eight-finish-all-v2` is JOINTVENTURE (magic code 24) for 2 to 8
+online racers ([design note](../notes/2026-12-21-jointventure-eight.md)): a
+launch with the code constructs the eight-racer guest block for any number of
+racers, and its Adventure runs every human in the hubs, eight racers in races,
+four seats in challenges and everyone against the bosses, with the lead
+following the places. Two-player Adventure changes too (both drive the hubs and
+race the bosses), so this is a break for every JOINTVENTURE session; sessions
+without the code simulate as before. It is meant for v1.0.22, on top of the
+winner-track contracts below, and **awaits both owners' approval** in its pull
+request. The previous (winner-track) contracts were
+`d7455fd29621b7c5f18c680c28e56720dacd5c6414f3dfb9fdf328908ca99c58` (v77) and
+`ba67597a0432c75dfb83446cd08950046c5630ef8f62b4fc39c79478c8326783` (v80).
+
+Both owners approved the winner-selection contracts on 22 December 2026.
+For each revision compute SHA-256 of the previous finish-all hexadecimal
+contract followed by `|eight-racers-winner-track-v1`. An eight-human result
+records the winning port in the checkpoint. Only that port controls the
+next track cursor. Opening a new lobby, picking vehicles, character select
+and Classic retain their former controls.
+
+Both owners approved the finish-all contracts on 21 December 2026, as confirmed by
+the maintainer. Eight human drivers must now all finish their laps before
+the race ends. Previous builds assigned the last place when seven finished.
+The two builds cannot simulate the end of the same eight-player race.
+
+Use `sha256("<eight-racers-v2 contract>|eight-racers-finish-all-v1")` with the
+previous lowercase hexadecimal string for each revision.
+
+- v77 used `6c0c082755763fe6bc3c981a1c1b02cd0d791839145c673e36c5bd25e2f14487`
+- v80 used `c34be1012b62ff062520c084ec88dc295414ec2d14ae0b6b92e9822e0485dab0`
+
+The previous contracts were `sha256("<previous contract>|full-detail-v2|eight-racers-v2")`
+for each revision. Both changes alter what peers simulate:
+
+- `full-detail-v2` is the host rule "Full detail" (rule flag bit 16, launch
+  policy bit 1). When it is on, every peer simulates with the single-player
+  racer detail, draw distance and object set, and with the single-player chase
+  camera distance, height and angle. When it is off the simulation is as before.
+- `eight-racers-v2` is online races with 5 to 8 racers: the checkpointed
+  eight-racer guest block, eight human racers in a race, character select for
+  eight, and the wire layouts of protocol 53 (lobby roster, owner inputs,
+  admission, party and input-delay messages). Version 2 also covers what 5 to 8
+  racers gained afterwards: results and rankings for all of them, rumble, fog
+  zones and custom cars for players 5 to 8, minigames that players 5 to 8
+  watch, and the reworked number signs. All of it lives in the same guest block.
+
+`eight-racers-v1` was approved by both owners on 2026-12-18, as reported by
+leite-matheus. It was on `main` from that day but never in a release. Version 2
+**awaits both owners' approval** on its pull request; builds of the two
+versions simulate different memory with 5 to 8 racers and refuse each other.
+Sessions with 2 to 4 racers simulate the same in both. `OfficialRollbackVersion` stays 1: the official rooms' own
+protocol did not change here. The previous contracts were
+`5e4546d1209d785da50787207228884e02a47a6a8aad06838c3df1243dd321d4` (v77) and
+`a52b30e2761b60e7526296858cf858478244b1d6308b63174c9e5310f1d9d57b` (v80).
+See the [design note](../notes/2026-12-18-online-8p-phases-d-e-plan.md).
+
+Those were `sha256("<v1.0.15 contract>|checkpoints-127-v1")` for each
 revision. The checkpoint pool grew from 60 to 127 entries
 (`instructionPatches` in both recomp policies), which moves every guest
 allocation after it, so a build with it and a build without it simulate
@@ -127,3 +216,13 @@ merge without a conflict and `check` passes on the merge without re-running
 `update`. A conflict means both changed the same input, or both edited
 `identity`; resolve it by taking one side and running `update` again for
 your change.
+
+## 1.0.22 optional voice and scheduling
+
+The expanded winner-selection identity remains in force. Position samples
+are taken after a tick and consumed on confirmation. They are excluded
+from guest memory, input prediction, state hashes and replay data. A peer
+can ignore the optional party extension without affecting game progress.
+Catch-up changes the wall-clock budget for running outstanding ticks and
+the renderer can omit a presentation under load. All simulation steps
+still run. Classic uses its own runtime and original four-player identity.

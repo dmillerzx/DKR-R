@@ -55,7 +55,7 @@ bool OlPartySwap(unsigned port, lobby_party::MemberId outgoing, lobby_party::Mem
     bool valid = false;
     {
         std::scoped_lock lock(link->mutex);
-        valid = link->enabled && link->room_id == g_ol_party.room && port < 4 &&
+        valid = link->enabled && link->room_id == g_ol_party.room && port < lobby_party::RacingPorts &&
                 link->party.snapshot().generation == g_ol_party.link.party.generation &&
                 link->party.snapshot().controls[port].member == outgoing && !link->party.snapshot().handover;
         if (valid) {
@@ -106,17 +106,27 @@ void DrawOlPartySpectators(float width, const OnlineFrame& frame) {
             const auto ping =
                 dkr::relay::lobby_card_ping(routes, std::to_string(m.id), m.host, m.id == g_ol_party.link.local, 255,
                                             g_ol_party.link.party.generation);
+            const auto badge = dkr::platform_badge::room.get(m.id);
             const std::string suffix = " - " + ping.text;
             const auto type = OlRead(15.F, true);
-            const std::string shown =
-                PaddockEllipsize(type, name,
-                                 std::max(20.F, std::min(width, 360.F) - 32.F - PaddockMeasure(type, suffix))) +
-                suffix;
-            const float w = std::min(width, OlButtonWidth(shown.c_str()));
-            if (x > 0 && x + w > width) {
+            const float badge_width = OlPlatformWidth(badge);
+            const float min_button = std::max(112.F, 52.F + PaddockMeasure(type, suffix));
+            const float room = width - min_button;
+            const float icon_width = room >= badge_width ? badge_width
+                                     : badge.client == dkr::platform_badge::Client::Browser && room >= 86.F ? room
+                                                                                                            : 0.F;
+            const std::string shown = PaddockEllipsize(type, name,
+                                                       std::max(20.F, std::min(width - icon_width, 360.F) - 32.F -
+                                                                          PaddockMeasure(type, suffix))) +
+                                      suffix;
+            const float w = std::min(width - icon_width, OlButtonWidth(shown.c_str()));
+            if (x > 0 && x + w + icon_width > width) {
                 x = 0;
                 y += 48.F;
             }
+            if (icon_width)
+                x += DrawOlPlatforms(ImGui::GetWindowDrawList(), {chips.x + x, chips.y + y + 11.F}, badge,
+                                     icon_width - 6.F);
             ImGui::SetCursorScreenPos({chips.x + x, chips.y + y});
             const auto tooltip = name + "\n" + ping.detail;
             if (OlButton(shown.c_str(), OlTone::Plain, w, tooltip.c_str()))
@@ -140,7 +150,7 @@ void DrawOlPartySpectators(float width, const OnlineFrame& frame) {
             std::vector<std::string> names;
             std::vector<unsigned> ports;
             int selected = 0;
-            for (unsigned p = 0; p < 4; ++p)
+            for (unsigned p = 0; p < lobby_party::RacingPorts; ++p)
                 if (const auto* m = OlPartyMember(g_ol_party.link.party.controls[p].member)) {
                     if (p == g_ol_party.link.target)
                         selected = int(ports.size());
@@ -170,7 +180,7 @@ void DrawOlPartySpectators(float width, const OnlineFrame& frame) {
             OlParagraph("PLAYER SWAP REQUESTS", 17.F, kOlAmber, inner, true);
             for (const auto& [port, incoming] : g_ol_party.link.swaps) {
                 const auto* m = OlPartyMember(incoming);
-                if (!m || port >= 4)
+                if (!m || port >= lobby_party::RacingPorts)
                     continue;
                 const auto outgoing = g_ol_party.link.party.controls[port].member;
                 PaddockGap(10.F);

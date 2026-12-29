@@ -38,6 +38,11 @@ struct Room {
     bool can_queue = false;
     std::string region, revision, track;
     unsigned median_rtt_ms = 0;
+    bool classic_waiting = false, classic_selectable = false, classic_can_join = false, classic_can_queue = false;
+    bool classic_next = false;
+    unsigned classic_racers = 0, classic_occupied = 0, classic_queued = 0;
+    std::string classic_phase, classic_revision;
+    bool kart_pack = false;
 };
 struct SocialMember {
     std::string sender, public_key, identity, friend_code, avatar;
@@ -51,7 +56,7 @@ struct OfficialGrid {
     std::vector<Player> players;
     Clock::time_point deadline{};
     bool placing = false;
-    bool next_race = false;
+    bool classic_available = false;
 };
 struct View {
     bool signed_in = false, connected = false, feature_enabled = false, enabled = true, joining = false;
@@ -61,6 +66,7 @@ struct View {
     std::string official_room;
     std::optional<OfficialGrid> official_grid;
     Clock::time_point launch_deadline{};
+    Clock::time_point ready_sent_until{};
     std::uint64_t online = 0, revision = 0;
     std::uint64_t connection_generation = 0;
     unsigned account_generation = 0;
@@ -76,11 +82,14 @@ void refresh_profile();
 void visibility(bool make_public);
 void hidden(bool value);
 void request_join(std::string room, std::string code, bool watch, std::string friend_admission = {},
-                  std::string official_revision = {});
+                  std::string official_revision = {}, std::optional<bool> keep_reviewed_karts = {});
 void cancel_join();
+void refresh_official_rooms();
+bool take_classic_handoff(const View& offer, unsigned number);
 void official_ready(const std::string& grid, bool ready);
 bool official_ready_pending(const void* owner);
 bool take_official_ready(const void* owner, const secure::Key& client);
+std::optional<bool> take_kart_consent(const void* owner, const std::string& offer);
 struct Bootstrap {
     std::string code;
     secure::Key admission{};

@@ -1,4 +1,5 @@
 #include "online_view_rt64.hpp"
+#include "netplay/session_chat/map_anchor.hpp"
 #include "online_stability/battle_view.hpp"
 #include "online_nameplates_rt64.hpp"
 #include "hud_projection_rt64.hpp"
@@ -70,12 +71,15 @@ void Pass::prepare(const Session& session, std::span<const dkr_owned_draw_event>
                    hud::LayoutMode hud_mode) noexcept {
     auto& p = *impl_;
     p.ghost.reset();
+    dkr::faces::set_map_anchor({});
     const auto eligibility = dkr::online_stability::view_eligibility(session.owner, session.players, events);
     p.race_type = eligibility.race_type;
     p.plan = dkr::online_stability::focus_plan(online_view::plan(session, events), eligibility, session.owner,
                                                requested_layout.load(std::memory_order_relaxed) == Layout::MyRacer,
                                                requested_labels.load(std::memory_order_relaxed),
                                                requested_label_size.load(std::memory_order_relaxed));
+    if (!p.plan.eligible)
+        p.plan = own_view_plan(session, events);
     p.count = 0;
     p.view = 4;
     p.phase = Impl::Phase::Shared;
@@ -92,6 +96,11 @@ void Pass::prepare(const Session& session, std::span<const dkr_owned_draw_event>
         if (e.kind < DKR_OWNED_ONLINE_VIEW || e.kind == DKR_OWNED_LOCAL_MODEL || e.kind == DKR_OWNED_LOCAL_OBJECT ||
             e.kind == DKR_OWNED_CAMERA_WORLD_END)
             continue;
+        // An own-view frame needs only the world's bounds and its racers: the
+        // HUD and the rest of the picture are already full screen.
+        if (p.plan.own_view && e.kind != DKR_OWNED_ONLINE_VIEW && e.kind != DKR_OWNED_ONLINE_HUD &&
+            e.kind != DKR_OWNED_ONLINE_SHARED && e.kind != DKR_OWNED_ONLINE_RACER)
+            continue;
         if (p.count == p.events.size() || !dkr_owned_draw_event_valid(&e)) {
             p.plan = {};
             p.count = 0;
@@ -102,6 +111,11 @@ void Pass::prepare(const Session& session, std::span<const dkr_owned_draw_event>
     std::sort(p.events.begin(), p.events.begin() + p.count, [](const auto& a, const auto& b) {
         return a.event.address != b.event.address ? a.event.address < b.event.address : a.order < b.order;
     });
+    if (p.plan.own_view) {
+        p.names.prepare_own_view(session, p.plan, events, decoder,
+                                 presentation::normalise_identity(scene ^ 0x46554C4CU ^ p.plan.owner));
+        return;
+    }
     p.names.prepare(session, p.plan, decoder,
                     p.plan.focus ? presentation::normalise_identity(scene ^ 0x46554C4CU ^ session.owner) : scene);
 }
@@ -154,6 +168,9 @@ bool Pass::suppress_rectangle(const RT64::State& s) const noexcept {
 bool Pass::focused() const noexcept {
     return impl_->plan.focus;
 }
+bool Pass::personal() const noexcept {
+    return impl_->plan.own_view;
+}
 bool Pass::focused_hud() const noexcept {
     return impl_->plan.focus && impl_->phase == Impl::Phase::Hud && impl_->view == impl_->plan.owner;
 }
@@ -205,6 +222,12 @@ void Pass::before_command(RT64::State& s, std::uint32_t command) {
                 // Same single-player edge policy as offline. The native
                 // multiplayer source already contains its current animation.
                 transform.x += hud::reference::transform(p.hud_mode, p.aspect, anchor, 0, false).x;
+                if (widget == hud::Widget::WrongWay && p.phase == Impl::Phase::Hud)
+                    transform.x += wrong_way_offset(p.plan);
+                // Element 59 is the shared minimap. Its renderer transform
+                // already contains any Fit to Window edge adjustment.
+                if (element == 59 && p.plan.focus && p.phase == Impl::Phase::Shared)
+                    dkr::faces::set_map_anchor({transform.x, transform.y});
                 p.widget_elements[p.widget_depth] = element;
                 p.widgets[p.widget_depth++] = transform;
             }

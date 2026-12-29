@@ -1,4 +1,5 @@
 #include "online_directory.hpp"
+#include "official_karts.hpp"
 #include "atomic_snapshot.hpp"
 #include "directory_tls.hpp"
 #include "monocypher.h"
@@ -50,6 +51,13 @@ struct State {
         std::uint64_t channel = 0;
         unsigned account = 0;
     } approval;
+    struct KartConsent {
+        std::string_view digest;
+        bool keep = false;
+        const void* owner = nullptr;
+        std::uint64_t channel = 0;
+        unsigned account = 0;
+    } karts;
     Json bootstrap;
     bool configured = false, watch = false, stopping = false, retry_now = false;
     std::shared_ptr<rtc::WebSocket> socket;
@@ -82,6 +90,7 @@ void close_socket(State& s) {
         s.inbox.clear();
         retire_join(s);
         s.ui.connected = false;
+        s.ui.running_spectators = false;
         s.ui.count_available = false;
         s.ui.public_listed = false;
         s.ui.updating = false;
@@ -118,6 +127,8 @@ void send(State& s, Json j) {
         if (s.pending.size() >= 256)
             throw std::runtime_error("Too many unanswered directory requests.");
         s.pending[id] = string(j, "type", 32);
+        if (s.pending[id] == "list" && !j.contains("cursor"))
+            s.pending[id] = "official_list";
     }
     {
         std::lock_guard lock(s.mutex);
@@ -141,11 +152,13 @@ void send(State& s, Json j) {
     if (!socket->send(body))
         throw std::runtime_error("The online connection is busy. Reconnecting.");
 }
-void append_rooms(State& s, const Json& data, bool replace) {
+void append_rooms(State& s, const Json& data, bool replace, bool official_only = false) {
     if (!data.contains("rooms") || !data["rooms"].is_array() || data["rooms"].size() > 50)
         return;
     if (replace)
         s.ui.rooms.clear();
+    else if (official_only)
+        std::erase_if(s.ui.rooms, [](const Room& room) { return room.official != 0; });
     for (const auto& j : data["rooms"]) {
         Room r;
         r.id = string(j, "id", 80);
@@ -164,6 +177,28 @@ void append_rooms(State& s, const Json& data, bool replace) {
             const auto number = j.at("official").get<std::uint64_t>();
             if (number >= 1 && number <= 3 && r.id == "official-" + std::to_string(number)) {
                 r.official = static_cast<unsigned>(number);
+                r.classic_waiting = j.value("classicWaiting", false);
+                r.classic_next = !r.classic_waiting && j.value("classicNext", false);
+                r.classic_selectable = !r.classic_waiting && !r.classic_next && j.value("classicSelectable", false);
+                r.classic_racers = j.value("classicRacers", 0U);
+                r.classic_occupied = j.value("classicOccupied", 0U);
+                r.classic_queued = j.value("classicQueued", 0U);
+                r.classic_phase = string(j, "classicPhase", 24);
+                r.classic_revision = string(j, "classicRevision", 16);
+                if (r.classic_occupied <= 4 && r.classic_racers <= r.classic_occupied && !r.classic_phase.empty() &&
+                    r.classic_phase != "offline") {
+                    r.classic_can_join =
+                        r.classic_phase == "waiting" && r.classic_occupied < 4 && j.value("classicCanJoin", false);
+                    r.classic_can_queue = j.value("classicCanQueue", false);
+                }
+                const bool curated = number > 1 && r.max_racers == 8;
+                r.kart_pack = curated && j.contains("roomPolicy") && j["roomPolicy"] == 1 &&
+                              string(j, "contentPolicy", 16) == "curated" &&
+                              string(j, "activePack", 64) == karts::archive;
+                if ((curated && !r.kart_pack) || (!curated && j.contains("activePack") && j["activePack"] != "")) {
+                    r.locked = true;
+                    r.can_join = r.can_spectate = false;
+                }
                 r.region = string(j, "region", 40);
                 r.revision = string(j, "romRevision", 16);
                 r.track = string(j, "track", 64);
@@ -173,10 +208,15 @@ void append_rooms(State& s, const Json& data, bool replace) {
                         r.median_rtt_ms = static_cast<unsigned>(rtt);
                 }
                 r.queued = std::min(64U, j.value("queued", 0U));
-                r.can_queue = j.value("canQueue", false);
+                r.can_queue = !r.locked && j.value("canQueue", false);
+                if (r.classic_next)
+                    r.can_join = r.can_queue = false; // Existing spectator slots still belong to the current race.
             }
         }
-        if (r.id.empty() || r.racers > 4 || r.max_racers > 4 || r.spectators > 8 || r.max_spectators > 8)
+        if (!r.official && r.phase == "racing" && !s.ui.running_spectators)
+            r.can_spectate = false;
+        if ((official_only && !r.official) || r.id.empty() || r.racers > 8 || r.max_racers > 8 || r.spectators > 8 ||
+            r.max_spectators > 8)
             continue;
         auto found = std::find_if(s.ui.rooms.begin(), s.ui.rooms.end(), [&](const auto& x) { return x.id == r.id; });
         if (found != s.ui.rooms.end())
@@ -187,6 +227,8 @@ void append_rooms(State& s, const Json& data, bool replace) {
     std::stable_sort(s.ui.rooms.begin(), s.ui.rooms.end(), [](const Room& a, const Room& b) {
         return (a.official ? a.official : 4U) < (b.official ? b.official : 4U);
     });
+    if (official_only)
+        return;
     s.ui.online = data.value("online", std::uint64_t(0));
     s.ui.revision = data.value("revision", std::uint64_t(0));
     s.ui.count_available = data.contains("online");
@@ -203,14 +245,14 @@ bool receive_grid(State& s, const Json& item, Clock::time_point now) {
     if (!s.group_ready || !s.ui.joining || s.watch || s.ui.official_room.empty() || s.joining_id.empty() ||
         s.bootstrap.is_object() || string(item, "id", 80) != s.joining_id ||
         string(item, "room", 32) != s.ui.official_room || !item.contains("players") || !item["players"].is_array() ||
-        item["players"].empty() || item["players"].size() > 4 || !item.contains("placing") ||
+        item["players"].empty() || item["players"].size() > 8 || !item.contains("placing") ||
         !item["placing"].is_boolean() || !item.contains("remaining") || !item["remaining"].is_number_integer() ||
         item["remaining"] < 0 || item["remaining"] > 15000)
         return false;
     OfficialGrid grid;
     grid.id = s.joining_id;
     grid.placing = item["placing"].get<bool>();
-    grid.next_race = !grid.placing && item.value("nextRace", false);
+    grid.classic_available = !grid.placing && item["remaining"] == 0 && item.value("classicAvailable", false);
     if (s.ui.official_grid && s.ui.official_grid->placing && !grid.placing)
         return false;
     const auto remaining = item["remaining"].get<unsigned>();
@@ -234,7 +276,9 @@ bool receive_grid(State& s, const Json& item, Clock::time_point now) {
 }
 void retire_join(State& s) {
     clear_grid(s);
+    s.karts = {};
     s.ui.official_room.clear();
+    s.ui.ready_sent_until = {};
     s.ui.launch_deadline = {};
     std::erase_if(s.outbox, [](const auto& message) {
         const auto type = string(message, "type", 32);
@@ -335,6 +379,11 @@ void run(std::stop_token stop) {
                             throw std::runtime_error("The directory returned an invalid connection ticket.");
                         rtc::WebSocket::Configuration config;
                         config.protocols = {"dkrr-online-v1", "dkrr-ticket-" + credential};
+#ifndef __EMSCRIPTEN__
+                        // Only the expanded official-room client accepts a non-driving
+                        // coordinator alongside sixteen players and viewers.
+                        config.protocols.emplace_back("dkrr-official-grid-v2");
+#endif
                         config.caCertificatePemFile = directory_ca_bundle();
                         config.connectionTimeout = std::chrono::seconds(12);
                         config.maxMessageSize = 65536;
@@ -370,6 +419,7 @@ void run(std::stop_token stop) {
                             if (channel == s.channel) {
                                 retire_join(s);
                                 s.ui.connected = false;
+                                s.ui.running_spectators = false;
                                 s.ui.public_listed = false;
                                 s.ui.rooms.clear();
                                 s.update();
@@ -390,7 +440,7 @@ void run(std::stop_token stop) {
                             connection_name = identity.name;
                             s.ui.connection_generation = channel;
                             s.ui.feature_enabled = true;
-                            s.ui.running_spectators = capabilities.value("runningSpectators", false);
+                            s.ui.running_spectators = false; // Only the authenticated snapshot can enable this.
                             s.ui.social_profiles = capabilities.value("socialProfiles", false);
                             s.ui.host_handover = capabilities.value("hostHandover", false);
                             s.ui.status = "Connecting to DKR-R Online...";
@@ -457,6 +507,12 @@ void run(std::stop_token stop) {
                             std::string cursor;
                             {
                                 std::lock_guard lock(s.mutex);
+                                const auto features = item.find("capabilities");
+                                s.ui.running_spectators = s.ui.enabled && s.ui.connected && s.ui.signed_in &&
+                                                          features != item.end() && features->is_object() &&
+                                                          features->contains("runningSpectators") &&
+                                                          features->at("runningSpectators").is_boolean() &&
+                                                          features->at("runningSpectators").get<bool>();
                                 append_rooms(s, item, true);
                                 cursor = string(item, "nextCursor", 80);
                                 s.update();
@@ -527,7 +583,7 @@ void run(std::stop_token stop) {
                                 std::vector<SocialMember> members;
                                 const auto data = item.value("data", Json::object());
                                 if (item.value("ok", false) && data.is_object() && data.contains("members") &&
-                                    data["members"].is_array() && data["members"].size() <= 12) {
+                                    data["members"].is_array() && data["members"].size() <= 16) {
                                     for (const auto& row : data["members"]) {
                                         SocialMember member{string(row, "sender", 20), string(row, "publicKey", 64),
                                                             string(row, "identity", 13), string(row, "friendCode", 100),
@@ -572,8 +628,9 @@ void run(std::stop_token stop) {
                                     std::string cursor;
                                     {
                                         std::lock_guard lock(s.mutex);
-                                        append_rooms(s, data, false);
-                                        cursor = string(data, "nextCursor", 80);
+                                        append_rooms(s, data, false, operation == "official_list");
+                                        if (operation != "official_list")
+                                            cursor = string(data, "nextCursor", 80);
                                         s.update();
                                     }
                                     if (!cursor.empty())
@@ -596,9 +653,11 @@ void run(std::stop_token stop) {
                                 }
                                 if (string(data, "status") == "contacting_host") {
                                     std::lock_guard lock(s.mutex);
-                                    if (s.ui.joining && join_request == secure::encode_key(s.join_key.public_key))
+                                    if (s.ui.joining && join_request == secure::encode_key(s.join_key.public_key)) {
                                         s.joining_id = string(data, "id", 80);
-                                    else if (s.outbox.size() < 64)
+                                        if (!s.joining_id.empty() && !s.ui.official_grid)
+                                            s.grid_timeout = {}; // The coordinator now owns queue and placement timing.
+                                    } else if (s.outbox.size() < 64)
                                         s.outbox.push_back({{"type", "cancel"}, {"id", string(data, "id", 80)}});
                                 }
                             }
@@ -792,8 +851,10 @@ void connect(bool enabled) {
     s.ui.enabled = enabled;
     s.ui.error.clear();
     s.retry_now = enabled;
-    if (!enabled)
+    if (!enabled) {
+        s.ui.running_spectators = false;
         retire_join(s);
+    }
     s.update();
     s.cv.notify_all();
     try {
@@ -838,7 +899,7 @@ std::string compatibility() {
     return s.compatible;
 }
 void request_join(std::string room, std::string code, bool watch, std::string friend_admission,
-                  std::string official_revision) {
+                  std::string official_revision, std::optional<bool> keep_reviewed_karts) {
     auto& s = state();
     std::lock_guard lock(s.mutex);
     if (!s.ui.connected || !s.ui.signed_in) {
@@ -851,11 +912,33 @@ void request_join(std::string room, std::string code, bool watch, std::string fr
         s.update();
         return;
     }
+    const bool curated = code.empty() && (room == "official-2" || room == "official-3");
+    const auto digest = karts::manifest(room, official_revision);
+    if (curated && (!keep_reviewed_karts.has_value() || digest.empty() ||
+                    std::none_of(s.ui.rooms.begin(), s.ui.rooms.end(), [&](const Room& entry) {
+                        return entry.id == room && entry.official && entry.kart_pack && !entry.locked &&
+                               !entry.classic_waiting && entry.compatibility == s.compatible &&
+                               (entry.revision.empty() || entry.revision == official_revision) &&
+                               (watch ? entry.can_spectate && entry.phase == "racing"
+                                      : entry.can_join || entry.can_queue);
+                    }))) {
+        s.ui.error = "The lobby's kart pack changed. Refresh the lobby list before joining.";
+        s.update();
+        return;
+    }
     if (!s.joining_id.empty())
         retire_join(s);
     clear_grid(s);
+    s.karts = {};
+    if (curated)
+        s.karts = {digest, *keep_reviewed_karts, nullptr, s.ui.connection_generation, s.ui.account_generation};
     s.join_key = secure::generate_key_pair();
     s.ui.official_room = official_revision.empty() ? std::string{} : room;
+    // Direct joins skip the old grid. Bound the initial acknowledgement wait
+    // even when no grid message arrives. Never expire an acknowledged queue.
+    if (!s.ui.official_room.empty())
+        s.grid_timeout = Clock::now() + GridTimeout;
+    s.ui.ready_sent_until = {};
     s.ui.launch_deadline = {};
     s.watch = watch;
     s.joining_id.clear();
@@ -871,6 +954,18 @@ void request_join(std::string room, std::string code, bool watch, std::string fr
                     {"friendAdmission", friend_admission}};
     if (!official_revision.empty()) {
         message["romRevision"] = std::move(official_revision);
+        if (code.empty() && (room == "official-2" || room == "official-3")) {
+            for (const auto& entry : s.ui.rooms) {
+                if (entry.id == room && entry.official && entry.kart_pack && !entry.locked) {
+                    message["roomPolicy"] = 1;
+                    message["activePack"] = std::string(karts::archive);
+                    message["intent"] = "selected";
+                    break;
+                }
+            }
+        }
+        if (watch && code.empty() && (room == "official-1" || room == "official-2" || room == "official-3"))
+            message["viewerProtocol"] = 1;
         s.group_ready =
             !watch && code.empty() && (room == "official-1" || room == "official-2" || room == "official-3");
         if (s.group_ready)
@@ -878,8 +973,10 @@ void request_join(std::string room, std::string code, bool watch, std::string fr
     }
     if (s.outbox.size() < 64)
         s.outbox.push_back(std::move(message));
-    else
+    else {
         retire_join(s);
+        s.ui.error = "The directory is busy. Try again in a moment.";
+    }
     s.update();
     s.cv.notify_all();
 }
@@ -897,6 +994,31 @@ void official_ready(const std::string& grid, bool ready) {
     }
     s.update();
     s.cv.notify_all();
+}
+void refresh_official_rooms() {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (!s.ui.connected || !s.ui.enabled || !s.ui.signed_in || s.ui.joining || s.outbox.size() >= 64 ||
+        std::any_of(s.pending.begin(), s.pending.end(), [](const auto& p) { return p.second == "official_list"; }))
+        return;
+    s.outbox.push_back({{"type", "list"}});
+    s.cv.notify_all();
+}
+bool take_classic_handoff(const View& offer, unsigned number) {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    // A render snapshot may outlive a cancellation, account switch or the start of placement.
+    if (!s.ui.connected || !s.ui.enabled || !s.ui.signed_in || !s.ui.joining || !s.group_ready || s.watch ||
+        s.ui.connection_generation != offer.connection_generation ||
+        s.ui.account_generation != offer.account_generation || !offer.official_grid || !s.ui.official_grid ||
+        !s.ui.official_grid->classic_available || s.ui.official_grid->placing || s.bootstrap.is_object() ||
+        s.joining_id != offer.official_grid->id || s.ui.official_room != offer.official_room || number < 1 ||
+        number > 3 || s.ui.official_room != "official-" + std::to_string(number))
+        return false;
+    retire_join(s);
+    s.update();
+    s.cv.notify_all();
+    return true;
 }
 void cancel_join() {
     auto& s = state();
@@ -921,6 +1043,8 @@ void forget(const void* owner) {
         std::lock_guard lock(s.mutex);
         if (official_ready_pending(owner))
             clear_grid(s);
+        if (s.karts.owner == owner)
+            s.karts = {};
     }
     std::lock_guard lock(s.bridge_mutex);
     s.bridges.erase(owner);
@@ -966,6 +1090,8 @@ bool take_bootstrap(const void* owner, Bootstrap& out) {
     }
     out.code = code;
     out.watch = s.watch;
+    if (!s.karts.digest.empty())
+        s.karts.owner = owner;
     const bool ready = s.group_ready && !s.watch && s.bootstrap.contains("preReady") &&
                        s.bootstrap["preReady"] == true && s.ui.connected && s.ui.signed_in;
     clear_grid(s);
@@ -984,6 +1110,18 @@ bool take_bootstrap(const void* owner, Bootstrap& out) {
     s.update();
     return true;
 }
+std::optional<bool> take_kart_consent(const void* owner, const std::string& offer) {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (!owner || s.karts.owner != owner)
+        return {};
+    const auto approval = s.karts;
+    s.karts = {};
+    if (!s.ui.connected || !s.ui.signed_in || approval.channel != s.channel ||
+        approval.account != s.ui.account_generation || approval.digest.empty() || approval.digest != offer)
+        return {};
+    return approval.keep;
+}
 bool official_ready_pending(const void* owner) {
     // The network pump checks this frequently. Do not load a directory
     // snapshot or acquire its mutex until the specific client has a vote.
@@ -998,6 +1136,10 @@ bool take_official_ready(const void* owner, const secure::Key& client) {
                        s.approval.account == s.ui.account_generation &&
                        s.approval.channel == s.ui.connection_generation && s.approval.channel == s.channel;
     clear_grid(s);
+    if (ready) {
+        s.ui.ready_sent_until = Clock::now() + std::chrono::seconds(4);
+        s.update();
+    }
     return ready;
 }
 secure::KeyPair client_key(const void* owner) {

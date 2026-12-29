@@ -1,4 +1,13 @@
 // Drawn by the existing launcher/RT64 overlay owner. Network work stays in Channel.
+OlPanelLook SessionChatPanelLook() {
+    OlPanelLook look;
+    look.fill = 0x061D2C;
+    look.ring = 0x28556B;
+    look.ring_width = 1.F;
+    return look;
+}
+#include "netplay/session_chat/voice_ui.inl"
+#include "netplay/session_chat/faces_ui.inl"
 struct SessionChatUi {
     dkr::chat::Id room = 0, read = 0;
     bool collapsed = false, editor = false, focus = false;
@@ -10,6 +19,8 @@ SessionChatUi g_session_chat;
 void DrawOlGrid(float, const OnlineFrame&);
 
 void PumpSessionChatUi() {
+    g_session_voice.tick();
+    UpdateRaceFace();
     const auto view = dkr::chat::channel(&dkr::runtime::netplay::session())->view(dkr::chat::Clock::now(), 0);
     if (view.room != g_session_chat.room || !view.active) {
         if (g_session_chat.room || g_session_chat.editor) {
@@ -92,11 +103,7 @@ void SessionChatOptions(const dkr::chat::View& view) {
 void DrawSessionChatPanel(float width, bool game = false) {
     const auto view = dkr::chat::channel(&dkr::runtime::netplay::session())->view();
     ImGui::PushID(game ? "session-chat-game" : "session-chat-lobby");
-    OlPanelLook look;
-    look.fill = 0x061D2C;
-    look.ring = 0x28556B;
-    look.ring_width = 1.F;
-    DrawOlCard(width, look, [&](float inner) {
+    DrawOlCard(width, SessionChatPanelLook(), [&](float inner) {
         const float controls = game ? 94.F : 100.F;
         const auto at = ImGui::GetCursorScreenPos();
         OlParagraph("LOBBY CHAT", 18.F, kOlCream, std::max(40.F, inner - controls), true);
@@ -196,6 +203,7 @@ void DrawSessionChatLobby(float width, const OnlineFrame& frame) {
         PaddockGap(14.F);
     ImGui::BeginGroup();
     DrawSessionChatPanel(chat_width);
+    g_session_voice.lobby(chat_width);
     ImGui::EndGroup();
     const float chat_height = ImGui::GetItemRectSize().y;
     ImGui::SetCursorScreenPos(at);

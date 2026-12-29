@@ -1,9 +1,16 @@
 #include "recomp.h"
+#include "probe_eight.h"
 #include "probe_bridge.h"
 #include "probe_presentation.h"
 #include "../../src/game/camera_clearance_metadata.h"
 #include <string.h>
 #include <math.h>
+#if DKR_PROBE_REVISION == 77
+#define DKR_MAP_OBSERVE dkr_map_observe_77
+#else
+#define DKR_MAP_OBSERVE dkr_map_observe_80
+#endif
+extern void DKR_MAP_OBSERVE(unsigned port, float x, float y, int local, int grouped);
 
 /* Patch Pipeline hook adapter. Observations are private/checkpoint-owned;
    no local setting, native submission registry, scheduler or device is read. */
@@ -34,6 +41,9 @@ static int online_text_active;
 static struct online_hud_delta online_map, online_timer;
 static int online_map_active, online_timer_active;
 static unsigned online_timer_glyph;
+/* Display-list addresses where retail hud_render_general began and ended this
+   tick (local presentation pass: the presented frame draws its own). */
+static uint32_t general_range[2];
 #if DKR_PROBE_REVISION == 77
 enum {
     ONLINE_HUD_BASE = 0x800E1E64U,
@@ -53,6 +63,48 @@ enum {
     ONLINE_HUD_BATCH_COUNT = 0x80127740U
 };
 #endif
+/* Local presentation pass (probe_native.c dkr_probe_draw_sidecar_*): the
+   observation scopes and HUD deltas, saved and loaded byte for byte. */
+// clang-format off
+#define DKR_PARITY_STATICS(X) \
+    X(depth) X(overflow) X(camera_identity) X(sky) \
+    X(objects) X(wave) X(viewport) X(block) \
+    X(selection) X(selection_valid) X(transition_matrix) X(segment) \
+    X(segment_pass) X(segment_active) X(surface_active) X(shadow_active) \
+    X(billboard_active) X(hud_group) X(hud_layout) X(hud_owner) \
+    X(hud_element) X(hud_widget) X(hud_slide) X(hud_type) \
+    X(hud_trial) X(hud_general) X(widget_holder) X(map_holder) \
+    X(rect_holder) X(pass_holder) X(text_holder) X(text_box) \
+    X(widget_active) X(map_active) X(rect_active) X(pass_active) \
+    X(colour_changed) X(text_active) X(text_bias) X(timer_widget) \
+    X(online_widget) X(online_batch) X(online_batch_before) X(online_player_hud) \
+    X(online_widget_active) X(online_text) X(online_text_active) X(online_map) \
+    X(online_timer) X(online_map_active) X(online_timer_active) X(online_timer_glyph) \
+    X(general_range)
+// clang-format on
+#define DKR_PARITY_SIZE(v) +sizeof(v)
+#define DKR_PARITY_SAVE(v)                                                                                             \
+    memcpy(out, &(v), sizeof(v));                                                                                      \
+    out += sizeof(v);
+#define DKR_PARITY_LOAD(v)                                                                                             \
+    memcpy(&(v), in, sizeof(v));                                                                                       \
+    in += sizeof(v);
+void dkr_probe_hud_general_range(uint32_t out[2]) {
+    out[0] = general_range[0];
+    out[1] = general_range[1];
+}
+size_t dkr_probe_parity_sidecar_bytes(void) {
+    return 0 DKR_PARITY_STATICS(DKR_PARITY_SIZE);
+}
+void dkr_probe_parity_sidecar_save(uint8_t* out) {
+    DKR_PARITY_STATICS(DKR_PARITY_SAVE)
+}
+void dkr_probe_parity_sidecar_load(const uint8_t* in) {
+    DKR_PARITY_STATICS(DKR_PARITY_LOAD)
+}
+#undef DKR_PARITY_SIZE
+#undef DKR_PARITY_SAVE
+#undef DKR_PARITY_LOAD
 static gpr addr(uint32_t p) {
     return (gpr)(int32_t)p;
 }
@@ -219,24 +271,40 @@ void dkr_probe_online_racers(uint8_t* rdram, uint32_t holder, dkr_owned_emit emi
     uint32_t r[3];
     dkr_probe_online_addresses(r);
     const uint32_t list = read32(rdram, r[0]), count = read32(rdram, r[1]);
-    if (count > 8 || !valid(list, count * 4, 4))
+    const int viewer = dkr_probe_local_pass_viewer();
+    const int adventure = viewer >= 0 && dkr_probe_jv_scene(rdram);
+    const uint32_t header = read32(rdram, a[8]);
+    const int hub = adventure && valid(header, 0x50, 4) && MEM_BU(0x4C, addr(header)) == 5;
+    if (count > 8 || !valid(list, count * 4, 4) || (viewer >= 0 && view != 0))
         return;
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = viewer >= 0 ? 1 : 0; i < count; ++i) { /* Own view: entry 0 is the viewer. */
         const uint32_t obj = read32(rdram, list + i * 4);
         if (!valid(obj, 0x68, 4))
             continue;
         const uint32_t racer = read32(rdram, obj + 0x64);
         if (!valid(racer, 0x1B0, 4))
             continue;
-        const int owner = (int16_t)MEM_H(0, addr(racer)), rank = (int16_t)MEM_H(0x1AE, addr(racer));
-        if (owner < 0 || owner > 3 || rank < 1 || rank > 8 || (MEM_H(6, addr(obj)) & 0x5000))
+        int owner = (int16_t)MEM_H(0, addr(racer));
+        /* Hubs have no standings. Keep the bounded event shape with a
+           placeholder that the hub's name-only label never displays. */
+        const int rank = hub ? 1 : (int16_t)MEM_H(0x1AE, addr(racer));
+        /* A negative player index is a computer racer. The own view knows all
+           eight ports; the split screen has four. */
+        if (viewer >= 0 && owner >= 0)
+            owner = (int)dkr_own_view_port(i, (unsigned)viewer);
+        if (owner < 0 || owner > (viewer >= 0 ? 7 : 3) || rank < 1 || rank > 8 || (MEM_H(6, addr(obj)) & 0x5000))
             continue;
+        /* Split-screen views use Settings slots. Own-view observations
+           retain physical owners across Adventure's post-race reorder. */
+        if (adventure)
+            owner = (int)dkr_probe_jv_slot_port(rdram, (unsigned)owner);
         dkr_owned_draw_event e = {DKR_OWNED_ONLINE_RACER, p, view, {0}};
         e.parameters[0] = (uint32_t)owner;
         e.parameters[1] = (uint32_t)rank;
         for (unsigned j = 0; j < 3; ++j)
             e.parameters[2 + j] = read32(rdram, obj + 12 + j * 4);
         e.parameters[5] = read32(rdram, obj + 8);
+        e.parameters[6] = adventure ? dkr_probe_jv_slot_port(rdram, (unsigned)viewer) + 1U : (uint32_t)(viewer + 1);
         emit(&e);
     }
 }
@@ -382,6 +450,35 @@ static void camera(uint8_t* rdram, uint32_t ref, unsigned role, dkr_owned_identi
     uint32_t sample[4] = {read32(rdram, base + 0xC), read32(rdram, base + 0x10), read32(rdram, base + 0x14),
                           read32(rdram, a[15])};
     uint32_t mode = (uint32_t)(int32_t)MEM_H(0x36, addr(base));
+    /* Own-view render: the viewer's camera stands in this slot, but the slot's
+       history is the canonical camera's (player 1's for slot 0). Comparing the
+       two would change the epoch whenever the viewer comes within one camera
+       step of that player, and the picture would lose a frame of
+       interpolation each time. Continue the viewer's own history instead. It
+       is presentation only: not checkpointed, and the slot returns to the
+       canonical state with the rest of the native state after the pass. */
+    static struct {
+        uint32_t scene;
+        int viewer;
+        dkr_owned_camera camera;
+    } own_view[8];
+    const int viewer = dkr_probe_local_pass_viewer();
+    if (viewer >= 0) {
+        dkr_owned_camera* own = &own_view[slot].camera;
+        if (own->valid && (own_view[slot].scene != s->scene || own_view[slot].viewer != viewer)) {
+            if (!++own->epoch) /* Another racer or scene: never continuous. */
+                own->epoch = 1;
+            memcpy(own->position, sample, sizeof(sample));
+            own->frame = frame;
+            own->shot_owner = own->shot_node = 0;
+            own->mode = mode;
+        }
+        own_view[slot].scene = s->scene;
+        own_view[slot].viewer = viewer;
+        own->owner = c->owner; /* This render's finish-camera observation. */
+        own->node = c->node;
+        *c = *own;
+    }
     if (!c->valid) {
         c->valid = 1;
         c->epoch = 1;
@@ -396,6 +493,8 @@ static void camera(uint8_t* rdram, uint32_t ref, unsigned role, dkr_owned_identi
     c->shot_owner = mode == 7 ? c->owner : 0;
     c->shot_node = mode == 7 ? c->node : 0;
     c->mode = mode;
+    if (viewer >= 0)
+        own_view[slot].camera = *c;
     camera_identity = dkr_probe_camera_identity(s->scene, (unsigned)slot, c->epoch, 2);
     uint32_t projection[3] = {0};
     if (role == 1)
@@ -406,7 +505,12 @@ static void camera(uint8_t* rdram, uint32_t ref, unsigned role, dkr_owned_identi
 static void hud_frame(uint8_t* rdram) {
     hud_layout = read32(rdram, a[5]);
     unsigned players = MEM_BU(0, addr(a[6])), session = read32(rdram, a[7]);
-    hud_group = (players || session) && players <= 2 && session <= 2 && hud_layout <= 1 && read32(rdram, a[4]) <= 1;
+    /* A personal online pass is a single full-screen canvas even when
+       the simulation still has eight drivers. Use its independent HUD
+       projection and anchors. Keep the shared split-screen rules intact. */
+    const int personal = dkr_probe_local_pass_viewer() >= 0 && hud_layout == 0;
+    hud_group = personal ||
+                ((players || session) && players <= 2 && session <= 2 && hud_layout <= 1 && read32(rdram, a[4]) <= 1);
     uint32_t header = read32(rdram, a[8]);
     if (!valid(header, 0x50, 4)) {
         hud_group = 0;
@@ -743,8 +847,11 @@ int dkr_probe_parity_hook(const char* name, uint8_t* rdram, recomp_context* ctx,
         }
         if (hud_group)
             hud_pass(rdram, pass_holder[general], 1, 3, emit);
-        if (general)
+        if (general) {
             hud_general = 1;
+            general_range[0] = command(rdram, pass_holder[general]);
+            general_range[1] = 0;
+        }
         return 1;
     }
     if (strcmp(name, "dkr_hud_player_pass_end") == 0 || strcmp(name, "dkr_hud_general_pass_end") == 0) {
@@ -754,8 +861,10 @@ int dkr_probe_parity_hook(const char* name, uint8_t* rdram, recomp_context* ctx,
         if (pass_active[general])
             hud_pass(rdram, pass_holder[general], 0, 0, emit);
         pass_active[general] = 0;
-        if (general)
+        if (general) {
             hud_general = 0;
+            general_range[1] = command(rdram, pass_holder[general]);
+        }
         return 1;
     }
     if (strcmp(name, "dkr_hud_element_begin") == 0) {
@@ -765,6 +874,29 @@ int dkr_probe_parity_hook(const char* name, uint8_t* rdram, recomp_context* ctx,
         if (!valid(raw, 32, 4))
             return 1;
         hud_element = element_index(rdram, raw, &hud_owner);
+        // The retail minimap loop keeps its current object pointer in
+        // *s0 on both US revisions. Resolve the driver's controller port,
+        // never the marker order, colour, character, or watching camera.
+        if (hud_general && hud_element == 15 && valid((uint32_t)ctx->r16, 4, 4)) {
+            const uint32_t kart = read32(rdram, (uint32_t)ctx->r16);
+            if (valid(kart, 0x68, 4) && (read32(rdram, kart + 0x48) >> 16) == 1) {
+                const uint32_t racer = read32(rdram, kart + 0x64);
+                if (valid(racer, 4, 4)) {
+                    const int viewer = dkr_probe_local_pass_viewer();
+                    const unsigned index = read32(rdram, racer) >> 16;
+                    if (index < 8) {
+                        /* The isolated camera exchanged the viewer and slot zero.
+                           Adventure's separate roster mapping follows at publish. */
+                        const unsigned slot = viewer < 0 ? index : dkr_own_view_port(index, (unsigned)viewer);
+                        /* Capture the authored marker. Only a renderer actually
+                           presenting a focused viewport moves the shared map.
+                           Split spectators keep the native central map. */
+                        DKR_MAP_OBSERVE(slot, online_real(rdram, raw + 12), -online_real(rdram, raw + 16), viewer >= 0,
+                                        hud_group);
+                    }
+                }
+            }
+        }
         uint32_t f[4];
         dkr_probe_hud_element(hud_element, f);
         hud_widget = f[0];
