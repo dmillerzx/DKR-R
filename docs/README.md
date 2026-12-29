@@ -81,7 +81,7 @@ Start here for DKR-R v1.0.22. See the [release notes](releases/1.0.22/RELEASE-NO
 - [Third-party credits](../THIRD_PARTY.md), [project licence](../LICENSE.md)
   and [runtime licensing notice](../runtime-recomp/COPYING-NOTICE.md).
 
-[v1.0.22 downloads](../README.md#downloads) cover Windows x64, Linux x86_64
+[v1.0.22 downloads](https://github.com/ThatGuyMcd/DKR-R#downloads) cover Windows x64, Linux x86_64
 and ARM64, Steam Deck and Apple silicon Macs running macOS 12 or later.
 See [Platforms](PLATFORMS.md) for requirements and
 [Updates](UPDATES.md) for Mac installation instructions.
