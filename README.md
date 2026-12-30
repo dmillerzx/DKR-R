@@ -58,6 +58,17 @@
 
 ---
 
+### Upstream vs. This Fork
+
+> **Latest Verified Build:** [`v1.0.27-android-r1`](https://github.com/dmillerzx/DKR-R/releases/latest) — verified 1080p 60 FPS on Retroid Pocket 5 (Snapdragon 865 / Adreno 650)
+
+| | Upstream (`ThatGuyMcd/DKR-R`) | This Fork (`dmillerzx/DKR-R`) |
+| :--- | :--- | :--- |
+| **Target Hardware** | Desktop / Steam Deck | Android `arm64-v8a` handhelds (RP5 primary target) |
+| **APK Releases / Obtainium** | Desktop-first releases | Signed, Obtainium-ready APKs + `.sha256` checksums |
+| **Key Additions** | Core recomp, Track Lab, 8-player online | Mobile TBDR clamping, Adreno 650/8xx crash guards, PowerVR barrier (on `main`), 16:9 60 FPS handheld defaults, SAF ROM picker |
+| **Issue Tracker** | Upstream desktop tracker | [Android Issues](https://github.com/dmillerzx/DKR-R/issues) |
+
 ### What Makes This Android Fork Different
 
 | Feature | Android Handheld Implementation |
