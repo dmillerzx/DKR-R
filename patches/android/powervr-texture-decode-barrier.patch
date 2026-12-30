@@ -1,0 +1,27 @@
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -1206,6 +1206,7 @@
+                 directWorker->commandList->begin();
+                 directWorker->commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, beforeDecodeBarriers);
+ 
+                 const ShaderRecord &textureDecode = shaderLibrary->textureDecode;
++                static const bool powerVR = uint32_t(directWorker->device->getDescription().vendor) == 0x1010;
+                 GeneratedMips::Scratch mipScratch; // Kept through the existing direct-worker fence below.
+                 bool pipelineSet = false;
+@@ -1241,6 +1242,14 @@
+                             pipelineSet = false; // Generator changes the compute bindings.
+                         }
+ 
+-                        afterDecodeBarriers.emplace_back(RenderTextureBarrier(textureMapAdditions[i].texture->texture.get(), RenderTextureLayout::SHADER_READ));
++                        const RenderTextureBarrier decodedBarrier(textureMapAdditions[i].texture->texture.get(), RenderTextureLayout::SHADER_READ);
++
++                        // Pixel 10 PowerVR drivers lose image writes from back-to-back dispatches without a barrier between them.
++                        if (powerVR) {
++                            directWorker->commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, decodedBarrier);
++                        }
++                        else {
++                            afterDecodeBarriers.emplace_back(decodedBarrier);
++                        }
+                     }
+                 }

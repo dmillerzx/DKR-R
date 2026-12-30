@@ -584,6 +584,13 @@ if(DKR_RUNTIME_BUILD_RT64)
             "${DKRPORT_ROOT}/patches/android/texture-memory-pressure.patch"
             src/render/rt64_texture_cache.cpp
         )
+        dkr_stage_patch(
+            rt64
+            "${CMAKE_BINARY_DIR}/generated/android-texture-memory"
+            android-powervr-decode-barrier
+            "${DKRPORT_ROOT}/patches/android/powervr-texture-decode-barrier.patch"
+            src/render/rt64_texture_cache.cpp
+        )
         target_include_directories(
             rt64
             BEFORE
@@ -601,7 +608,7 @@ if(DKR_RUNTIME_BUILD_RT64)
     # Compose with Android's existing cache-budget stage without changing its
     # memory policy. Namespace low-mip placeholders by their owning pack.
     if(ANDROID)
-        set(DKR_TEXTURE_LAYER_CACHE_SOURCE "${CMAKE_BINARY_DIR}/generated/android-texture-memory")
+        set(DKR_TEXTURE_LAYER_CACHE_SOURCE "${CMAKE_BINARY_DIR}/generated/android-powervr-decode-barrier")
     else()
         set(DKR_TEXTURE_LAYER_CACHE_SOURCE "${DKR_RT64_SOURCE}")
     endif()

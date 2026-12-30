@@ -474,6 +474,10 @@
       "sha256": "b5460d5411aec6d2990c7eec431168bdb5d051caeb402cf3a3076bbe557cdba1"
     },
     {
+      "path": "patches/android/powervr-texture-decode-barrier.patch",
+      "sha256": "d920a4189fff3685bebefd2b4f1ed7ecdfc3ed0edcf95e38ca73a7e2ac6c2dc4"
+    },
+    {
       "path": "patches/android/present-surface-ownership.patch",
       "sha256": "b704680d869afb14e7975aaa401d097b99b07dfc5bf2432069b052fb2b6399d0"
     },
