@@ -1,7 +1,7 @@
 // Headless layout checks of the actual MODS / HACKS library drawing code.
 // No SDL window, renderer, user configuration, ROM or filesystem mutation.
 #include "mods/legacy_mod_library.hpp"
-#include "launcher_copy_policy.hpp"
+#include "launcher/launcher_copy_policy.hpp"
 #include "mods/legacy_mod_browser.hpp"
 #include "custom_tracks.hpp"
 #include "generated/racing_banana_font.h"
@@ -9,6 +9,7 @@
 #include "generated/selawik_font.h"
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "../src/game/launcher/tooltip.hpp"
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -71,9 +72,9 @@ struct RomEntry {
 std::vector<RomEntry> LoadRomCatalog() {
     return {};
 }
-#include "../src/game/runtime_ui_paddock.inl"
-#include "../src/game/runtime_messages_ui.inl"
-#include "../src/game/runtime_mod_library_ui.inl"
+#include "../src/game/launcher/runtime_ui_paddock.inl"
+#include "../src/game/launcher/runtime_messages_ui.inl"
+#include "../src/game/launcher/runtime_mod_library_ui.inl"
 
 void fonts(float size) {
     auto& io = ImGui::GetIO();
@@ -372,6 +373,31 @@ int main() {
                 ImGui::DestroyContext();
             }
 
+        for (const ImVec2 size : {ImVec2{1280, 800}, ImVec2{1920, 1080}}) {
+            ImGui::CreateContext();
+            fonts(19);
+            ImGui::GetIO().DisplaySize = size;
+            ImGui::NewFrame();
+            ImGui::Begin("Tooltip owner");
+            const auto id = ImGui::GetItemID();
+            for (const ImVec2 anchor : {ImVec2{0, 0}, ImVec2{size.x - 46.F, size.y - 40.F}}) {
+                const ImRect item{anchor, {anchor.x + 46.F, anchor.y + 40.F}};
+                dkr::runtime::ui::tooltip = {};
+                dkr::runtime::ui::show_tooltip(std::string(280, 'M'), item.Min, item.Max);
+                check(DrawPaddockTooltip().GetWidth() <= 0, "Help appeared before the dwell delay.");
+                dkr::runtime::ui::tooltip.since -= 0.4;
+                const auto tip = DrawPaddockTooltip();
+                check(tip.GetWidth() > 0 && !tip.Overlaps(item), "Tooltip covers the control.");
+                check(tip.Min.x >= 12 && tip.Min.y >= 12 && tip.Max.x <= size.x - 12 && tip.Max.y <= size.y - 12,
+                      "Tooltip escaped the screen.");
+                check(ImGui::GetItemID() == id, "Tooltip changed the last submitted item.");
+                dkr::runtime::ui::tooltip.dismissed = true;
+                check(DrawPaddockTooltip().GetWidth() <= 0, "Dismissed tooltip returned.");
+            }
+            ImGui::End();
+            ImGui::EndFrame();
+            ImGui::DestroyContext();
+        }
         // Word wrap: unbroken words break, balance keeps the line count.
         ImGui::CreateContext();
         fonts(19);

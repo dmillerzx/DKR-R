@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hud_group_layout.hpp"
+#include "hud/hud_group_layout.hpp"
 
 // Golden Balloon 83a847ccbd3e6334c9cc9c697122d5b3cddb91c1:
 // game/src/game_ui.c sHudWidescreenAnchor, platform/hud_layout.c.
@@ -76,6 +76,11 @@ constexpr int anchor(std::size_t element, Widget widget, groups::Scenario scenar
     // paths instead; the upstream marker's CENTER must not drop that offset.
     if (widget == Widget::Minimap)
         return 1;
+    // A shared clock belongs to the centre of its own viewport. Apply the
+    // same origin to its model, hands and transient text. A time trial
+    // deliberately keeps its authored edge placement.
+    if (widget == Widget::Stopwatch && general_pass && scenario != groups::Scenario::TimeTrial)
+        return 0;
     // Golden Balloon gates its table to one viewport. DKR's two-player shared
     // challenge list is a right-hand vertical strip, unlike the centred 1P row.
     if (two_player && general_pass && mode(scenario) == Mode::Challenge &&

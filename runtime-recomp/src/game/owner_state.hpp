@@ -1,7 +1,7 @@
 #pragma once
-#include "online_directory.hpp"
+#include "netplay/online_directory.hpp"
 #include "monocypher.h"
-#include "admission_contract.hpp"
+#include "netplay/admission_contract.hpp"
 #include "online_stability/control.hpp"
 #include "netplay/peer_relay/transport.hpp"
 #include <map>
@@ -16,7 +16,7 @@ struct Admission : contract::Proof {
     bool automatic = false, allow_running = false;
 };
 struct Owner {
-    std::string epoch, policy, authorization;
+    std::string epoch, policy;
     std::uint64_t privacy = 1, channel = 0;
     bool guarded = false, public_room = false;
     std::vector<Admission> admissions;

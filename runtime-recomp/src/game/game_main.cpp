@@ -3,37 +3,37 @@
 #include "crash_reports/reporting.hpp"
 #include "crash_reports/native_context.hpp"
 #include "online_stability/process_services.hpp"
-#include "runtime_log_handles.hpp"
+#include "diagnostics/runtime_log_handles.hpp"
 #include "vehicle_lighting/check.hpp"
 #include "build_contract.hpp"
 #include "diagnostics.hpp"
 #include "rollback_policy.hpp"
-#include "invite_handoff.hpp"
+#include "lobby/invite_handoff.hpp"
 #include "party_link.hpp"
 #include "online_presentation/test_receive_delay.hpp"
 #include "custom_records.hpp"
 #include "shared_saves.hpp"
 #include "game_registration.hpp"
 #include "revision_addresses.hpp"
-#include "null_renderer.hpp"
+#include "rendering/null_renderer.hpp"
 #include "rev_a_asset_mutex.hpp"
 #include "runtime_magic_codes.hpp"
 #include "runtime_platform.hpp"
 #include "modern_camera.hpp"
 #include "visual_assets/catalogue.hpp"
-#include "runtime_texture_packs.hpp"
+#include "textures/runtime_texture_packs.hpp"
 #include "runtime_portable.hpp"
 #include "updates/update_service.hpp"
 #include "updates/update_process.hpp"
 #include "runtime_netplay.hpp"
 #include "eight_humans/runtime.hpp"
-#include "software_pacing.hpp"
-#include "rollback_check.hpp"
+#include "rendering/software_pacing.hpp"
+#include "netplay/rollback_check.hpp"
 #include "runtime_support.hpp"
-#include "runtime_log_archive.hpp"
+#include "diagnostics/runtime_log_archive.hpp"
 #include "save_manager.hpp"
 #include "runtime_save_routing.hpp"
-#include "startup_performance.hpp"
+#include "diagnostics/startup_performance.hpp"
 #include "time_trial/session.hpp"
 #include "virtual_pak.hpp"
 #include "runtime_legacy_mods.hpp"
@@ -46,7 +46,7 @@
 #if !defined(__ANDROID__) && !defined(__APPLE__)
 #include "android_pipeline_cache.hpp"
 #endif
-#include "launcher_recovery_policy.hpp"
+#include "launcher/launcher_recovery_policy.hpp"
 #include "runtime_enhancements.hpp"
 #include "performance_trace.hpp"
 #if defined(DKR_EXPERIMENTAL_RACE_TEST)
@@ -76,14 +76,15 @@
 #endif
 #if DKR_RUNTIME_HAS_RT64
 #include "custom_tracks.hpp"
-#include "application_layout.hpp"
-#include "graphics_launch.hpp"
+#include "track_lab/race_sprite.hpp"
+#include "launcher/application_layout.hpp"
+#include "rendering/graphics_launch.hpp"
 #include "runtime_enhancements.hpp"
 #include "rt64_renderer.hpp"
-#include "runtime_texture_packs.hpp"
+#include "textures/runtime_texture_packs.hpp"
 #include "runtime_ui.hpp"
 #include "achievements.hpp"
-#include "camera_runtime.hpp"
+#include "camera/camera_runtime.hpp"
 #include "runtime_hud_layout.hpp"
 #include <SDL.h>
 #if defined(_M_X64)
@@ -1741,6 +1742,12 @@ int DkrMain(int argc, char** argv) {
         // A lobby's accepted manifest, not later overlay preferences, owns
         // the simulation selection on every peer.
         const bool online_content = dkr::runtime::netplay::session().active();
+#if DKR_RUNTIME_HAS_RT64
+        // Artwork is local to the private renderer decoder in every session.
+        // Peers and replay readers retain identical course references.
+        const bool local_art = !rom_path.empty() && dkr::runtime::rom::inspect(rom_path).supported();
+        dkr::track_lab::begin_race_sprites(local_art ? rom_path : std::filesystem::path{});
+#endif
         const bool content_enabled =
             !time_trial::active() &&
             (online_content && dkr::runtime::netplay::session().view().host ? dkr::session_content::host_enabled.load()

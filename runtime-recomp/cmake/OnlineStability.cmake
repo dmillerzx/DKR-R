@@ -153,7 +153,7 @@ function(dkr_add_online_stability)
             DKROnlineRetentionTests
             "${_dkr_online_root}/runtime-recomp/tests/online_retention_tests.cpp"
             "${_dkr_online_root}/runtime-recomp/src/game/rom_revision.cpp"
-            "${_dkr_online_root}/runtime-recomp/src/game/startup_performance.cpp"
+            "${_dkr_online_root}/runtime-recomp/src/game/diagnostics/startup_performance.cpp"
         )
         target_link_libraries(DKROnlineRetentionTests PRIVATE DKRLegacyImportLibrary DKROnlineStabilityCore)
         if(MSVC)
@@ -189,7 +189,7 @@ function(dkr_add_online_stability)
             EXCLUDE_FROM_ALL
             "${_dkr_online_root}/runtime-recomp/tests/online_mod_profile_tests.cpp"
             "${_dkr_online_root}/runtime-recomp/src/game/rom_revision.cpp"
-            "${_dkr_online_root}/runtime-recomp/src/game/startup_performance.cpp"
+            "${_dkr_online_root}/runtime-recomp/src/game/diagnostics/startup_performance.cpp"
         )
         target_link_libraries(
             DKROnlinePreparationChecks
@@ -199,10 +199,25 @@ function(dkr_add_online_stability)
             DKROnlinePreparationChecks
             PRIVATE "${DKR_DEPENDENCIES_DIR}/n64-modern-runtime/thirdparty"
         )
+        # Isolated real host/client admission with a locally supplied game and
+        # worker. Never run or package the private test inputs in normal CI.
+        add_executable(
+            DKRHostedSyncChecks
+            EXCLUDE_FROM_ALL
+            "${_dkr_online_root}/runtime-recomp/tests/online_mod_sync_tests.cpp"
+            "${_dkr_online_root}/runtime-recomp/src/game/rom_revision.cpp"
+            "${_dkr_online_root}/runtime-recomp/src/game/diagnostics/startup_performance.cpp"
+        )
+        target_link_libraries(
+            DKRHostedSyncChecks
+            PRIVATE DKRLegacyImportLibrary DKROnlineModPreparation DKRLegacyModLaunch DKROnlineStabilityCore
+        )
+        target_include_directories(DKRHostedSyncChecks PRIVATE "${DKR_DEPENDENCIES_DIR}/n64-modern-runtime/thirdparty")
         if(TARGET DKRPortGame)
             get_target_property(preparation_links DKRPortGame LINK_DIRECTORIES)
             if(preparation_links)
                 target_link_directories(DKROnlinePreparationChecks PRIVATE ${preparation_links})
+                target_link_directories(DKRHostedSyncChecks PRIVATE ${preparation_links})
             endif()
         endif()
     endif()

@@ -66,7 +66,7 @@
 | :--- | :--- | :--- |
 | **Target Hardware** | Desktop / Steam Deck | Android `arm64-v8a` handhelds (RP5 primary target) |
 | **APK Releases / Obtainium** | Desktop-first releases | Signed, Obtainium-ready APKs + `.sha256` checksums |
-| **Key Additions** | Core recomp, Track Lab, 8-player online | Mobile TBDR clamping, Adreno 650/8xx crash guards, PowerVR barrier (on `main`), 16:9 60 FPS handheld defaults, SAF ROM picker |
+| **Key Additions** | Core recomp, Track Lab, 8-player online | Mobile TBDR clamping, Adreno 650/8xx crash guards, PowerVR texture-decode barrier, 16:9 60 FPS handheld defaults, SAF ROM picker |
 | **Issue Tracker** | Upstream desktop tracker | [Android Issues](https://github.com/dmillerzx/DKR-R/issues) |
 
 ### What Makes This Android Fork Different
@@ -74,8 +74,8 @@
 | Feature | Android Handheld Implementation |
 | :--- | :--- |
 | **Mobile TBDR Tuning** | Clamps internal resolution to `2x`/`1x`, `MSAA2x`, `ColorFormat::Standard`, `idleWorkActive = false`, and anisotropy `<= 4x` to prevent Adreno tile-memory stalls |
-| **Adreno 650 & 8xx Crash Guards (`fe757f0`)** | Disables `water_ray_queries` on Android/Adreno 8xx cold boot, surfaces native `ApplicationExitInfo` startup crash dialogs, and guards null `vkCreate*Pipelines` handles |
-| **Upstream v1.0.27 Parity** | Tracks `ThatGuyMcd/DKR-R` `v1.0.27` with streamed animation & water replacement texture hotfixes, 8-player online lobbies / `JOINTVENTURE` co-op Adventure, and Japan v1.0 offline ROM support |
+| **Adreno 650/8xx & PowerVR Guards** | Disables `water_ray_queries` on Android/Adreno (upstreamed in `73002c8`), adds Pixel 10 PowerVR texture-decode barriers (`12586e61`), surfaces native `ApplicationExitInfo` startup crash dialogs, and guards null `vkCreate*Pipelines` handles |
+| **Upstream v1.0.29 Parity** | Tracks `ThatGuyMcd/DKR-R` `v1.0.29` (`73002c8`) with Online Adventure independent vehicles & seat recovery, Android animation residency budget, empty-ring UV guard, 8-player online lobbies / `JOINTVENTURE` co-op, and Japan v1.0 offline ROM support |
 | **Handheld Defaults** | Defaults to Modern 60 FPS interpolated presentation, `16:9` widescreen, sky-reflection water, and `sensorLandscape` orientation |
 | **HUD & Shadow Restoration** | Restores HUD visibility and shadow-scope environment color across modern presentation passes |
 | **Android Lifecycle & SAF** | `WindowInsetsController` sticky immersive mode, in-app SAF ROM import, and `DKRCrashReports` diagnostics |
@@ -94,6 +94,8 @@ DKR-R accepts `.z64` (big-endian), `.v64` (byte-swapped), or `.n64` (little-endi
 | **Diddy Kong Racing (Europe / PAL)** (`pal.v80`) | `12,582,912` bytes | `0xE7261E57ABFD6AA1` | Temporarily disabled upstream |
 
 ---
+
+<a id="downloads"></a>
 
 ### 🎮 Android Quick Start & Hardware Compatibility
 
@@ -118,7 +120,7 @@ DKR-R accepts `.z64` (big-endian), `.v64` (byte-swapped), or `.n64` (little-endi
 
 ## Upstream Project & Credits
 
-This Android port tracks upstream **[ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R)** (see the [documentation index](docs/README.md) for upstream feature guides on [Graphics](docs/GRAPHICS.md), [Online Multiplayer](docs/ONLINE_MULTIPLAYER.md), [Saves](docs/SAVES.md), and [Modding](docs/LEGACY-MODS-BETA.md)).
+This Android port tracks upstream **[ThatGuyMcd/DKR-R](https://github.com/ThatGuyMcd/DKR-R)** (see the [documentation index](docs/README.md) for upstream feature guides on [Graphics](docs/GRAPHICS.md), [Online Multiplayer](docs/ONLINE_MULTIPLAYER.md), [Saves](docs/SAVES.md), and [Modding](docs/MOD_LIBRARY.md)).
 
 Core upstream technologies include **[N64: Recompiled](https://github.com/N64Recomp/N64Recomp)** and **[RT64](https://github.com/rt64/rt64)**.
 
@@ -139,8 +141,8 @@ music, minimaps and matching HD packs. A battle map needs valid mode-specific
 objects and connected AI paths; selecting a battle type alone is not enough.
 
 SDK 2.1 supports API 1 and API 2. See [Custom Soundtracks](docs/SOUND.md#custom-soundtracks),
-[mods](docs/LEGACY-MODS-BETA.md),
-[vehicles](docs/VEHICLES.md), [Track Lab](tools/blender/README.md) and the
+[mods](docs/MOD_LIBRARY.md),
+[vehicles](docs/VEHICLES.md), [Track Lab](docs/TRACK_LAB.md) and the
 [Modding Bible](modding/MODDERS-GUIDE.txt). Distribute only assets you have
 permission to share; keep original-game texture dumps private.
 
@@ -169,8 +171,8 @@ controls. Saves, ROMs and installed content are kept. See [Storage](docs/STORAGE
 
 ## Documentation and contributing
 
-- [All current guides](docs/README.md), [release notes](docs/releases/1.0.27/RELEASE-NOTES.txt)
-  and [known limitations/validation](RELEASE-VALIDATION.md).
+- [All current guides](docs/README.md), [release notes](docs/releases/1.0.29/RELEASE-NOTES.txt)
+  and [earlier validation records](https://github.com/ThatGuyMcd/DKR-R/blob/6df51d9d1924533e95fa8092358ed4fd001afb5d/RELEASE-VALIDATION.md).
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [building](docs/BUILDING.md),
   [development](docs/DEVELOPMENT.md) and [contributing](CONTRIBUTING.md).
 - [Release procedure](docs/RELEASING.md), [third-party credits](THIRD_PARTY.md),

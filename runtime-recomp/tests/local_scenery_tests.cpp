@@ -1,9 +1,9 @@
 #include "netplay/local_scenery.hpp"
 #include "netplay/experimental_effect_envelope.hpp"
 #include "netplay/experimental_performance.hpp"
-#include "local_scenery_policy.hpp"
-#include "local_scenery_vertex_state.hpp"
-#include "local_scenery_workload.hpp"
+#include "scenery/local_scenery_policy.hpp"
+#include "scenery/local_scenery_vertex_state.hpp"
+#include "scenery/local_scenery_workload.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -95,6 +95,16 @@ struct Resource {
     }
 };
 void ownership() {
+    Resource leaf;
+    LocalSceneryCapture foliage;
+    foliage.reset(1);
+    leaf.half(object + 0x48, 2);
+    assert(leaf.capture(foliage));
+    leaf.half(object + 0x48, 5);
+    assert(!leaf.capture(foliage));
+    leaf.half(object + 0x48, 2);
+    leaf.half(header + 0x30, 0);
+    assert(!leaf.capture(foliage));
     Resource input(true);
     LocalSceneryCapture cache;
     cache.reset(1);

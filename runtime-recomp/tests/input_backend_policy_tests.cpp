@@ -1,9 +1,12 @@
-#include "input_backend_policy.hpp"
+#include "input/input_backend_policy.hpp"
 
 #include <cassert>
 
 int main() {
     using namespace dkr::runtime::platform;
+    assert(!generic_deck_gyro_candidate(1, 0x057e));
+    assert(!generic_deck_gyro_candidate(2, 0));
+    assert(generic_deck_gyro_candidate(1, 0x28de) && generic_deck_gyro_candidate(1, 0));
 
     assert(resolve_input_backend(InputBackend::Automatic, true, true) == InputBackend::SDL3Native);
     assert(resolve_input_backend(InputBackend::Automatic, false, true) == InputBackend::SDL2Compatibility);

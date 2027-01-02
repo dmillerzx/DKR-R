@@ -1,9 +1,9 @@
 #include "local_scenery_rt64.hpp"
-#include "native_draw_scope_rt64.hpp"
+#include "rendering/native_draw_scope_rt64.hpp"
 #include "local_scenery_texture_scope.hpp"
-#include "local_scenery_policy.hpp"
+#include "scenery/local_scenery_policy.hpp"
 #include "scenery_symbols.hpp"
-#include "local_scenery_vertex_state.hpp"
+#include "scenery/local_scenery_vertex_state.hpp"
 #include "presentation_identity.hpp"
 #include "runtime_enhancements.hpp"
 #include "revision_addresses.hpp"
@@ -117,7 +117,7 @@ void LocalSceneryRT64Pass::prepare_live(std::span<const dkr_owned_draw_event> ev
             const auto object = word(list + i * 4), header = word(object + 0x40);
             const auto behaviour = half(object + 0x48), flags = half(object + 6);
             if (flags & 0xD080U || byte(header + 0x53) != 1 ||
-                (behaviour != 0 && !enhancements::is_animated_scenery_behaviour(behaviour) &&
+                (behaviour != 0 && behaviour != 2 && !enhancements::is_animated_scenery_behaviour(behaviour) &&
                  !enhancements::is_billboard_or_effect_behaviour(behaviour) &&
                  !enhancements::is_water_or_lava_behaviour(behaviour)))
                 continue;

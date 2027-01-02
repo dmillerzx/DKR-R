@@ -1,4 +1,4 @@
-#include "ui_notification_policy.hpp"
+#include "launcher/ui_notification_policy.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -36,6 +36,17 @@ int main() {
     assert(!invites.push(Kind::LobbyInvite, "C", "retry from inbox on next pass", start));
     assert(invites.current(start + 7s)->title == "B");
     assert(invites.push(Kind::LobbyInvite, "C", "retry succeeds", start + 7s));
+
+    Queue stacked{4};
+    assert(stacked.push(Kind::FriendOnline, "One", "joined", start));
+    assert(stacked.push(Kind::FriendOnline, "Two", "joined", start + 1s));
+    assert(stacked.push(Kind::FriendOnline, "Three", "joined", start + 2s));
+    assert(stacked.row(0, start + 2s)->title == "One");
+    assert(stacked.row(1, start + 2s)->title == "Two");
+    assert(stacked.row(3, start + 2s) == nullptr);
+    assert(stacked.row(0, start + 9s)->title == "Three");
+    assert(stacked.row(0, start + 9s)->started == start + 9s);
+    assert(stacked.row(0, start + 16s) == nullptr);
 
     FriendOnlineTransitionGate initially_online;
     assert(!initially_online.update(true, start));

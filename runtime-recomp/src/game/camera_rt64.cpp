@@ -1,10 +1,13 @@
 #include "controller_feedback/capture.hpp"
 #include "party_camera.hpp"
-#include "camera_scene.hpp"
+#include "camera/camera_scene.hpp"
 #include "game_payload.hpp"
 #include "camera_rt64.hpp"
 #include "revision_addresses.hpp"
 #include "camera_symbols.hpp"
+#include "vehicle_binding.hpp"
+#include "vehicles/vehicle_camera_scope.hpp"
+#include "vehicle_world.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -47,6 +50,7 @@ void RenderPass::prepare(std::span<const std::uint8_t> retained, std::span<std::
     pair_ = original_eye_ = eye_complete_ = false;
     native_pitch_ = 0;
     eye_ = {};
+    shadow_eye_ = 0;
     ranges_.clear();
     retained_ = retained;
     decoder_ = decoder;
@@ -244,6 +248,7 @@ void RenderPass::select_eye(std::span<std::uint8_t> decoder, display::Stereo set
     decoder_ = decoder;
     eye_complete_ = false;
     const auto& pose = ranges_.front().pose;
+    shadow_eye_ = settings.mode == display::StereoMode::Off ? 0 : (right ? 2 : 1);
     eye_ = display::eye(settings, right, pose.yaw, pose.pitch + native_pitch_, pose.roll);
 }
 void RenderPass::before_command(std::uint32_t physical) {
@@ -291,9 +296,18 @@ void RenderPass::before_command(std::uint32_t physical) {
     const auto revision =
         active_ ? active_->revision
                 : (dkr::runtime::active_payload() ? dkr::runtime::active_payload()->revision : rom::Revision::UsV77);
+    const auto cars = dkr::mods::vehicles::render_resources();
+    const unsigned holder = cars && !cars->library.packages.empty()
+                                ? vehicles::symbols(revision == rom::Revision::UsV80).object_display_list
+                                : 0;
+    vehicles::CameraCars camera_cars(retained_, range->begin, range->end, holder);
     bool okay = revision == rom::Revision::UsV77
                     ? dkr_camera_v77_shadow_draw(decoder_.data(), decoder_.size(), &request, &draw_, &shadows_)
                     : dkr_camera_v80_shadow_draw(decoder_.data(), decoder_.size(), &request, &draw_, &shadows_);
+    if (!camera_cars.balanced()) {
+        okay = false;
+        draw_.failure = "Unbalanced private camera vehicle draw.";
+    }
     if (okay)
         try {
             capture_shadows(*range);
@@ -382,14 +396,18 @@ void RenderPass::capture_shadows(const Range& range) {
                    o.view == range.view && o.continuity == shadow_continuity_[range.view];
         });
         if (owner == shadow_owners_.end() && shadow_owners_.size() < 512U) {
-            shadow_owners_.push_back(
-                {object, header, asset, kind, range.view, shadow_continuity_[range.view], new_camera_shadow_history()});
+            shadow_owners_.push_back({object, header, asset, kind, range.view, shadow_continuity_[range.view], {}});
             owner = shadow_owners_.end() - 1;
         }
-        if (owner != shadow_owners_.end() && owner->history && !range.pose.cut) {
-            marker.identity = presentation::normalise_identity(std::uint32_t(owner->history) ^
-                                                               std::uint32_t(owner->history >> 32) ^ 0x43534844U);
-            marker.history = owner->history;
+        if (owner != shadow_owners_.end() && !range.pose.cut) {
+            auto& history = owner->histories[shadow_eye_];
+            if (!history)
+                history = new_camera_shadow_history();
+            if (history) {
+                marker.identity = presentation::normalise_identity(std::uint32_t(history) ^
+                                                                   std::uint32_t(history >> 32) ^ 0x43534844U);
+                marker.history = history;
+            }
         }
         int vehicle = -1;
         if (kind == 1) {

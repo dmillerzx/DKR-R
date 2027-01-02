@@ -3,8 +3,8 @@
 #include <span>
 #include "ultramodern/input.hpp"
 #include "ultramodern/renderer_context.hpp"
-#include "controller_assignment_policy.hpp"
-#include "input_backend_policy.hpp"
+#include "input/controller_assignment_policy.hpp"
+#include "input/input_backend_policy.hpp"
 
 #include <array>
 #include <cstddef>
@@ -37,7 +37,7 @@ void* sdl_window();
 bool handle_window_shortcut(const void* event, bool renderer_active);
 void toggle_fullscreen(bool renderer_active);
 void update_fullscreen_cursor(const void* event = nullptr);
-void update_ui_gamepad_navigation();
+void update_ui_gamepad_navigation(bool reserve_camera = false);
 void pump_input_backend_events();
 #endif
 

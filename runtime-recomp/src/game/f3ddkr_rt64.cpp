@@ -1,7 +1,7 @@
-#include "render_provenance.hpp"
+#include "rendering/render_provenance.hpp"
 #include "online_presentation/frame_policy.hpp"
 #include "f3ddkr_rt64.hpp"
-#include "vehicle_rt64.hpp"
+#include "vehicles/vehicle_rt64.hpp"
 #include "mods/sdk2_bridge.hpp"
 #include "camera_rt64.hpp"
 #include "f3ddkr_execution_policy.hpp"
@@ -9,11 +9,11 @@
 #include "postrace_viewport_rt64.hpp"
 #include "time_trial/session.hpp"
 
-#include "interpolation_state_policy.hpp"
+#include "rendering/interpolation_state_policy.hpp"
 #include "hud_layout_policy.hpp"
-#include "hud_group_rt64.hpp"
-#include "hud_rectangle_layout.hpp"
-#include "hud_projection_rt64.hpp"
+#include "hud/hud_group_rt64.hpp"
+#include "hud/hud_rectangle_layout.hpp"
+#include "hud/hud_projection_rt64.hpp"
 #include "hud_reference_layout.hpp"
 #include "presentation_identity.hpp"
 #include "revision_addresses.hpp"
@@ -21,11 +21,11 @@
 #include "runtime_platform.hpp"
 #include "widescreen_policy.hpp"
 #include "split_screen_rt64.hpp"
-#include "online_view_rt64.hpp"
-#include "water_uv_rt64.hpp"
-#include "flow_vertex_scope_rt64.hpp"
-#include "intro_viewport_rt64.hpp"
-#include "credits_viewport_rt64.hpp"
+#include "netplay/online_view_rt64.hpp"
+#include "water/water_uv_rt64.hpp"
+#include "water/flow_vertex_scope_rt64.hpp"
+#include "rendering/intro_viewport_rt64.hpp"
+#include "rendering/credits_viewport_rt64.hpp"
 #include "credits_sky_rt64.hpp"
 #include "intro_caption_rt64.hpp"
 #include "intro_sky_rt64.hpp"
@@ -40,15 +40,15 @@
 #include "track_select_draw_policy.hpp"
 #if defined(DKR_ENHANCED_WATER)
 #include "enhanced_water_rt64.hpp"
-#include "flow_phase_rt64.hpp"
-#include "flow_cadence_rt64.hpp"
-#include "flow_history_rt64.hpp"
+#include "water/flow_phase_rt64.hpp"
+#include "water/flow_cadence_rt64.hpp"
+#include "water/flow_history_rt64.hpp"
 #endif
 #include "local_scenery_rt64.hpp"
 #if defined(DKR_LOCAL_MODEL_DETAIL)
-#include "local_model_rt64.hpp"
+#include "scenery/local_model_rt64.hpp"
 #endif
-#include "local_scenery_policy.hpp"
+#include "scenery/local_scenery_policy.hpp"
 #include "netplay/experimental_performance.hpp"
 
 #include "gbi/rt64_f3d.h"
@@ -58,11 +58,17 @@
 #include "hle/rt64_rsp.h"
 #include "hle/rt64_state.h"
 #include "visual_assets/pass_rt64.hpp"
+#include "live_fov/billboard.hpp"
+#include "track_lab/race_billboard.hpp"
+#include "track_lab/race_sprite.hpp"
+#include "track_lab/prop_billboard.hpp"
+#include "track_lab/prop_rom_tile.hpp"
 #include <SDL.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -74,6 +80,57 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
+
+namespace dkr::track_lab {
+namespace {
+// Session changes occur after the previous renderer stops.
+std::filesystem::path sprite_source;
+std::shared_ptr<const mods::AssetBank> sprite_bank;
+
+} // namespace
+
+void begin_race_sprites(const std::filesystem::path& selected) {
+    sprite_bank.reset();
+    sprite_source = selected;
+}
+// Restrict all writes to the exact marked texel range of a private frame.
+// Texture preparation can update the runtime header. Only compare the
+// immutable format fields and the complete versioned fallback artwork.
+static void resolve_race_sprite(const std::uint8_t* source, std::uint32_t address) {
+    auto pixels = private_sprite_pixels(source, address);
+    if (pixels.empty() || pixels[3] != 'T' || sprite_source.empty())
+        return;
+    std::array<std::uint8_t, race_sprite_size> payload{32, 32, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+                                                       0,  0,  0, 0, 0, 0, 1, 0, 0, 0, 8, 32};
+    for (unsigned k : {0u, 1u, 2u})
+        if (sprite_workspace[(address - 32 + k) ^ 3] != payload[k])
+            return;
+    for (unsigned i = 0; i < 2048; ++i)
+        payload[32 + i] = pixels[i ^ 3];
+    const auto logical = race_sprite_id(payload);
+    if (!logical)
+        return;
+    try {
+        if (!sprite_bank)
+            sprite_bank = mods::AssetBank::stock(mods::read_file(sprite_source, mods::MaxImage));
+        const auto& bank = *sprite_bank;
+        const auto texture = sprite_texture(bank, sprite_record(bank, *logical));
+        const auto tile = rom_detail::first_tile(bank, bank.record(4, texture));
+
+        int offset = 32;
+        for (const auto rgba : tile.pixels) {
+            const unsigned pixel = ((rgba & 0xf8) << 8) | ((rgba >> 5) & 0x7c0) | ((rgba >> 18) & 62) | (rgba >> 31);
+
+            pixels[(offset - 32) ^ 3] = static_cast<std::uint8_t>(pixel >> 8);
+            ++offset;
+            pixels[(offset - 32) ^ 3] = static_cast<std::uint8_t>(pixel);
+            ++offset;
+        }
+    } catch (const std::exception&) {
+        // Unsupported frame or missing local bank: keep the authored fallback.
+    }
+}
+} // namespace dkr::track_lab
 
 namespace {
 
@@ -347,6 +404,10 @@ struct dkr::runtime::F3DDKRRT64Bridge::StateData {
     vehicles::RenderPass* cars = nullptr;
     std::optional<camera::RenderPass::ShadowMarker> camera_shadow;
     std::array<bool, 3> camera_matrices{};
+    presentation::WorldProjection frame_lens{};
+    std::array<presentation::WorldProjection, 3> matrix_lens{};
+    bool world_anchor = false;
+    float sprite_scale = 1.F;
     struct HudAlignmentScope {
         RT64::ExtendedAlignment previous_scissor{};
         RT64::ExtendedAlignment previous_rect_alignment{};
@@ -1561,6 +1622,20 @@ void dkr::runtime::F3DDKRRT64Bridge::process(RT64::Application& application, con
 #endif
     state->rdp->envColorStack[state->rdp->envColorStackSize - 1] = {1.0f, 1.0f, 1.0f, 0.0f};
     state->updateDrawStatusAttribute(RT64::DrawAttribute::EnvColor);
+    // Unbound draws (including replacement camera passes) can lack motion
+    // metadata. Use this task's retained level, never the live UI setting.
+    if (enhancements::modern_presentation_enabled()) {
+        const auto& table = revision_addresses::current();
+        const auto* ram = state->RDRAM;
+        const auto header = ReadU32(ram, table.CurrentLevelHeader);
+        const auto layout = ReadU32(ram, table.ViewportLayout);
+        if (header >= 0x80000000U && header <= 0x807FFF60U && !(header & 3U) &&
+            dkr_world_projection_eligible(std::int32_t(ReadU32(ram, table.GameMode)), ReadU8(ram, header + 0x4CU),
+                                          layout, 1)) {
+            data_->frame_lens = {float(ReadU8(ram, header + 0x9CU)),
+                                 std::bit_cast<float>(ReadU32(ram, table.CurrentCameraFov)), std::uint8_t(layout)};
+        }
+    }
     if (enhancements::modern_presentation_enabled())
         data_->visuals.prepare(state->RDRAM, ReadU32(state->RDRAM, revision_addresses::current().CurrentMapId),
                                presentation::task_scene_generation(), presentation::task_presentation_time());
@@ -2632,6 +2707,7 @@ void dkr::runtime::F3DDKRRT64Bridge::Matrix(RT64::State* state, RT64::DisplayLis
         matrix_group.camera_root = presentation::matrix_interpolation(address).camera_root;
     }
     data.camera_matrices[index] = data.camera && data.camera->matrix(address, matrix_group);
+    data.matrix_lens[index] = matrix_group.world_projection;
     if (index == 2 && data.visuals.enabled()) {
         data.visuals.attachment_yaw = matrix_group.attachment_yaw;
         data.visuals.attachment_owner = matrix_group.attachment_owner;
@@ -2867,12 +2943,41 @@ void dkr::runtime::F3DDKRRT64Bridge::Vertex(RT64::State* state, RT64::DisplayLis
         RejectTask(display_list);
         return;
     }
+    // Only change the decoder scratch copy. Each split-screen view loads
+    // the same level vertices with its own current view-projection matrix.
+    using namespace dkr::track_lab::race_sign;
+    Frame facing;
+    Anchor pivot{};
+    bool turnSign = false;
+    if (!canonical_shadow && !append && destination == 0 && count >= 5 && !data.billboard &&
+        data.selected_matrix <= 2) {
+        const auto tail = source + (count - 2) * 10U;
+        // DKR packs vertices at a ten-byte stride, so a colour can straddle words.
+        const auto tag = [&](std::uint32_t a, std::uint32_t expected) {
+            for (unsigned i = 0; i < 4; ++i)
+                if (ReadU8(state->RDRAM, a + i) != std::uint8_t(expected >> (24 - i * 8)))
+                    return false;
+            return true;
+        };
+        if (tag(tail + 6, tagA) && tag(tail + 16, tagB)) {
+            pivot = {ReadS16(state->RDRAM, tail), ReadS16(state->RDRAM, tail + 2), ReadS16(state->RDRAM, tail + 4)};
+            turnSign = pivot[0] == ReadS16(state->RDRAM, tail + 10) && pivot[1] == ReadS16(state->RDRAM, tail + 12) &&
+                       pivot[2] == ReadS16(state->RDRAM, tail + 14) &&
+                       facing.from_view(rsp.modelMatrixStack[data.selected_matrix]);
+        }
+    }
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::uint32_t address = source + i * 10U;
         RT64::RSP::Vertex vertex{};
         vertex.x = ReadS16(state->RDRAM, address + 0U);
         vertex.y = ReadS16(state->RDRAM, address + 2U);
         vertex.z = ReadS16(state->RDRAM, address + 4U);
+        if (turnSign && i < count - 2) {
+            auto rotated = facing.turn({vertex.x, vertex.y, vertex.z}, pivot);
+            vertex.x = static_cast<std::int16_t>(rotated[0]);
+            vertex.y = static_cast<std::int16_t>(rotated[1]);
+            vertex.z = static_cast<std::int16_t>(rotated[2]);
+        }
         vertex.color.r = ReadU8(state->RDRAM, address + 6U);
         vertex.color.g = ReadU8(state->RDRAM, address + 7U);
         vertex.color.b = ReadU8(state->RDRAM, address + 8U);
@@ -2898,6 +3003,8 @@ void dkr::runtime::F3DDKRRT64Bridge::Vertex(RT64::State* state, RT64::DisplayLis
         return;
     }
     const auto original_matrix = rsp.modelMatrixStack[data.selected_matrix];
+    if (!append && destination == 0)
+        data.world_anchor = count == 1 && presentation::perspective_anchor(original_matrix);
     const bool online_widget = data.online_view && data.online_view->widget_active();
     const bool transformed_hud = online_widget || data.hud_widget_depth != 0;
     const auto hud_transform = online_widget           ? data.online_view->widget_transform()
@@ -2917,6 +3024,17 @@ void dkr::runtime::F3DDKRRT64Bridge::Vertex(RT64::State* state, RT64::DisplayLis
                                                      hud_transform, online_widget ? 2.5F : 1.5F);
         }
         auto adjusted_matrix = original_matrix;
+        data.sprite_scale = 1.F;
+        if (data.world_anchor && !transformed_hud && !data.hud_alignment_depth && !data.matrix_aspect_override_active &&
+            !data.interpolation_groups.contains_mode(kPresentationGroupAspectOriginalMode)) {
+            auto lens = data.matrix_lens[data.selected_matrix];
+            if (!lens.authored_fov)
+                lens = data.frame_lens;
+            if (data.camera_matrices[data.selected_matrix])
+                lens.effective_fov = data.camera->drawing_fov_radians() * (180.F / std::numbers::pi_v<float>);
+            data.sprite_scale = presentation::billboard_scale(lens);
+            presentation::project_billboard(adjusted_matrix, data.sprite_scale);
+        }
         adjusted_matrix[3] += anchor;
         rsp.modelMatrixStack[data.selected_matrix] = adjusted_matrix;
         rsp.modelViewProjChanged = true;
@@ -3074,8 +3192,8 @@ void dkr::runtime::F3DDKRRT64Bridge::Triangle(RT64::State* state, RT64::DisplayL
         !data.interpolation_groups.has_rejected_scope() && (!data.cars || !data.cars->suppress(source)) &&
         data.visuals.draw(*state, source, count, data.billboard,
                           data.interpolation_groups.active_group().mode == kPresentationGroupVehiclePartMode,
-                          data.selected_matrix, kScratchVertexAddress, triangles[0].s[0], triangles[0].t[0],
-                          material)) {
+                          data.selected_matrix, kScratchVertexAddress, triangles[0].s[0], triangles[0].t[0], material,
+                          data.sprite_scale)) {
         data.vertex_cursor = 0;
         return;
     }
@@ -3438,6 +3556,7 @@ void dkr::runtime::F3DDKRRT64Bridge::MoveWord(RT64::State* state, RT64::DisplayL
         PresentationGroup(state, display_list);
     } else if (type == kMoveWordBillboard) {
         data.billboard = ((*display_list)->w1 & 1U) != 0;
+        data.sprite_scale = 1.F;
     } else if (type == kMoveWordMVPMatrix) {
         data.selected_matrix = std::min(((*display_list)->w1 >> 6U) & 0x3U, 2U);
         data.interpolation_groups.select_matrix(data.selected_matrix);
@@ -3490,6 +3609,8 @@ void dkr::runtime::F3DDKRRT64Bridge::SetTextureImage(RT64::State* state, RT64::D
             data.texture_count = 0;
         }
     }
+    if (format == G_IM_FMT_RGBA && size == 2u)
+        dkr::track_lab::resolve_race_sprite(state->RDRAM, address);
     state->rdp->setTextureImage(format, size, width, address);
 }
 

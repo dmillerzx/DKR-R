@@ -1,7 +1,8 @@
 #pragma once
 #include "residency.hpp"
 #include "rotor_motion.hpp"
-#include "../native_draw_scope_rt64.hpp"
+#include "../live_fov/billboard.hpp"
+#include "../rendering/native_draw_scope_rt64.hpp"
 #include "../vehicle_lighting/lighting.hpp"
 #include "render/rt64_texture_cache.h"
 #include <cstdio>
@@ -56,7 +57,7 @@ class Pass {
         runtime::NativeDrawScope restore(s);
         if (opacity != 255) {
             rdp.setPrimColor(0, 0, 0xffffff00U | lit_channel(opacity, float(tint.w)));
-            // Translucent exposure samples test depth but do not write it.
+            // Transparent shields, traps and rotor trails test depth without writing it.
             rdp.setOtherMode(G_CYC_2CYCLE | G_TF_POINT | G_TP_PERSP, 0x005049d8U);
         }
         const float precision = units(mesh);
@@ -96,6 +97,12 @@ class Pass {
                 out.x = std::lround(p.x * precision);
                 out.y = std::lround(p.y * precision);
                 out.z = std::lround(p.z * precision);
+                if (mesh.solid) {
+                    // Vehicle components are vertex-painted. Keep their UVs
+                    // without enabling sampling from the original sprite.
+                    out.s = std::lround(p.u * 32 * 31);
+                    out.t = std::lround(p.v * 32 * 31);
+                }
                 out.color.r = lit_channel(p.color >> 16, float(tint.x));
                 out.color.g = lit_channel(p.color >> 8, float(tint.y));
                 out.color.b = lit_channel(p.color, float(tint.z));
@@ -136,7 +143,7 @@ class Pass {
         return bool(assets);
     }
     bool draw(RT64::State& state, unsigned source, unsigned count, bool billboard, bool wheel, unsigned selected,
-              unsigned scratch, float u, float v, MaterialScope& material) {
+              unsigned scratch, float u, float v, MaterialScope& material, float sprite_scale) {
         const auto it = residency.batches.find(source);
         if (it == residency.batches.end())
             return false;
@@ -209,14 +216,18 @@ class Pass {
                 const float size = length(matrix[0]);
                 if (!(size > 0 && size < 1000))
                     return false;
-                // The round buoy keeps its smile facing the player as the
-                // original sprite does, independent of the approach direction.
                 const bool sculpted = r->shape == Shape::Model && r->owner == "billboard-sculpted";
                 const bool buoy = sculpted && r->source == "ASSET_SPRITE_OBJECTS_BUOY";
                 const bool coin = sculpted && r->source == "ASSET_SPRITE_OBJECTS_SILVERCOIN";
                 const bool flag = sculpted && r->source == "ASSET_SPRITE_OBJECTS_CHECKPOINTFLAG";
                 const bool string = sculpted && r->source == "ASSET_SPRITE_OBJECTS_BALLOONSTRING";
-                if (foliage(r->shape) || r->shape == Shape::Balloon || buoy || coin || flag || string) {
+                const bool eyes = sculpted && r->source == "ASSET_SPRITE_OBJECTS_EYESINDARK";
+                if (foliage(r->shape) || r->shape == Shape::Balloon || coin || flag || string || eyes) {
+                    // Vertex() restored this affine matrix after the native
+                    // append. The world-MVP path below already has the lens.
+                    runtime::presentation::project_billboard(matrix, sprite_scale);
+                    if (!runtime::presentation::perspective_anchor(matrix))
+                        project_sprite_depth(matrix, rsp.modelMatrixStack[0], size);
                     // Keep the authored billboard basis (including camera roll).
                     // Use the same transformed anchor as the native append draw.
                     matrix[3] += positions[rsp.indices[0]];
@@ -240,10 +251,39 @@ class Pass {
                     for (unsigned i = 0; i < 3; ++i)
                         matrix[i] *= size;
                     matrix[3] = positions[rsp.indices[0]];
+                    if (r->vegetation)
+                        matrix[2] *= r->settings.depth;
+                    if (buoy || (sculpted && r->source == "ASSET_SPRITE_OBJECTS_BUBBLEWEAPON")) {
+                        // The wave code already supplies a moving anchor.
+                        // Turn the face towards the camera in the horizontal
+                        // plane. The base must stay on that world plane even
+                        // with a banked camera or a changed lens.
+                        const auto x = matrix[0], z = matrix[2];
+                        const float wx = float(x.w), wz = float(z.w);
+                        const float norm = std::hypot(wx, wz);
+                        if (norm > 1e-6F) {
+                            matrix[0] = x * (wz / norm) - z * (wx / norm);
+                            matrix[2] = x * (-wx / norm) - z * (wz / norm);
+                        }
+                    }
+                    if (sculpted && b.frames > 1) {
+                        const auto phase = 2.F * std::numbers::pi_v<float> * float(b.frame) / float(b.frames);
+                        if (r->source == "ASSET_SPRITE_OBJECTS_FLAMINGTORCH" ||
+                            r->source == "ASSET_SPRITE_OBJECTS_FIREBALL" ||
+                            r->source == "ASSET_SPRITE_UNKNOWN_FIREBALLUNKNOWN") {
+                            matrix[1] *= 1.F + .10F * std::cos(phase * 2.F);
+                            matrix[1] += matrix[0] * (.11F * std::sin(phase));
+                        } else if (r->source == "ASSET_SPRITE_OBJECTS_BUBBLEWEAPON" ||
+                                   r->source == "ASSET_SPRITE_OBJECTS_SMOKECLOUD") {
+                            const auto squeeze = .0625F * std::sin(phase);
+                            matrix[0] *= 1.F + squeeze;
+                            matrix[1] *= 1.F - squeeze;
+                        }
+                    }
                 }
             }
         }
-        const auto depth = std::abs(float(matrix[3].w)) / r->settings.distance;
+        const auto depth = std::abs(float(matrix[3].w)) / detail_distance(*r);
         const unsigned lod = std::min(unsigned(r->lods.size() - 1), depth > 1900 ? 2U : depth > 750 ? 1U : 0U);
         const auto& parts = r->lods[lod];
         const bool animated = r->shape == Shape::Prop || r->shape == Shape::Relief;
@@ -277,8 +317,8 @@ class Pass {
             remaining -= faces;
             admitted = r;
             if (assets->diagnostics)
-                std::fprintf(stderr, "[visual-assets] map=%d %s frame=%u pos=%d,%d,%d lod=%u faces=%u\n", map,
-                             r->source.c_str(), b.frame, anchor[0], anchor[1], anchor[2], lod, faces);
+                std::fprintf(stderr, "[visual-assets] map=%d %s frame=%u pos=%d,%d,%d lod=%u faces=%u owner=%s\n", map,
+                             r->source.c_str(), b.frame, anchor[0], anchor[1], anchor[2], lod, faces, r->owner.c_str());
         }
         if (!whole)
             submit(state, scratch, frame[b.part], matrix, tile, u, v);
@@ -303,7 +343,7 @@ class Pass {
                                  pose.angle, pose.turns_per_second * 60);
             }
             for (const auto& m : frame)
-                submit(state, scratch, m, matrix, tile, u, v);
+                submit(state, scratch, m, matrix, tile, u, v, m.opacity);
         }
         next = b.part + 1;
         if (next == b.total)
